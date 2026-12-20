@@ -24,5 +24,10 @@ python -m streamlit run app.py
 ## Lire les résultats
 Les dates et heures sont en UTC. Les indicateurs reposent sur les messages filtrés. Un prompt est un message utilisateur. Le filtre Assistant seul donne donc zéro prompt. Les thèmes sont classés par mots-clés dans les titres. Le CSV compte les conversations distinctes par jour, thème et auteur. Une même conversation peut figurer dans plusieurs groupes. Le rapport PDF présente les totaux de la sélection.
 
+## Analyse temporelle
+La courbe et la carte horaire comptent les messages des auteurs sélectionnés. Choisir **Utilisateur** pour étudier uniquement les prompts, **Assistant** pour les réponses ou **Tous** pour les deux. Les graphiques et la page 2 du rapport utilisent les mêmes dates, auteurs et thématiques.
+
+Le calendrier UTC inclut les jours sans message. Un jour actif compte au moins un message. La moyenne par jour actif exclut les jours vides. La plus longue série compte les jours actifs consécutifs dans la période. Les semaines commencent le lundi et les périodes partielles sont limitées aux dates choisies. La carte additionne les messages de chaque créneau sur toute la sélection. Les couleurs indiquent les volumes, jamais une durée de connexion.
+
 ## Photographie
 [Absolute pege strasbourg 01.JPG](https://commons.wikimedia.org/wiki/File:Absolute_pege_strasbourg_01.JPG) de Jonathan M, mars 2008, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Le fichier original est conservé dans le dépôt. L’application ne charge plus cette photo.

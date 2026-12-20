@@ -336,6 +336,18 @@ st.html('''
 .insight-note {font-size:11px;color:#96a6c1;margin-top:8px;}
 @media (max-width:900px){.insight-grid{grid-template-columns:1fr;}.insights-header{flex-wrap:wrap;}}
 
+.tempo-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;}
+.tempo-stats .insight-card {border-top:2px solid var(--accent);padding:13px 15px 14px;}
+.tempo-stats .insight-number {font-size:clamp(23px,2.1vw,30px);margin:7px 0 2px;line-height:1.15;}
+.tempo-stats .insight-copy {font-size:12px;}
+.tempo-head,.tempo-scale {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.tempo-head {justify-content:space-between;}
+.tempo-scale {font-size:12px;color:#cad6ee;gap:4px;}
+.tempo-scale i {height:12px;width:18px;border-radius:3px;}
+.tempo-note {font-size:13px;line-height:1.45;color:#c2d0e9;}
+.tempo-note b {color:#58deed;}
+@media (max-width:1070px){.tempo-stats {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}}
+@media (max-width:550px){.tempo-stats .insight-card {padding:10px;}.tempo-stats .insight-ico {display:none;}.tempo-stats .insight-top {font-size:12px;}.tempo-stats .insight-copy {line-height:1.3;}}
 .hero {position:relative; isolation:isolate; overflow:hidden; padding: 2px 0 15px;}
 .hero-title, .hero-subtitle, .hero-line {position:relative; z-index:2;}
 .hero-academique {position:absolute; z-index:3; left:12px; top:24px; color:#e4e9f9; font-size:17px; font-weight:550; letter-spacing:-.3px;}
@@ -406,7 +418,7 @@ if "page" not in st.session_state or st.session_state.page not in PAGES:
     st.session_state.page = "Vue d’ensemble"
 
 with st.sidebar:
-    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.1</div>')
+    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.2</div>')
     for i, (nom, icone) in enumerate(PAGES.items()):
         if st.button(nom, icon=icone, key=f"nav_{i}",
                      type="primary" if st.session_state.page == nom else "secondary", width="stretch"):
@@ -437,7 +449,7 @@ st.html('''
 
 # 5. Données de la session. Le cache partagé est réservé à la démo.
 def reinitialiser_filtres():
-    for cle in ["periode", "themes", "auteurs"]:
+    for cle in ["periode", "themes", "auteurs", "pas_temps"]:
         st.session_state.pop(cle, None)
 
 
@@ -601,7 +613,161 @@ def afficher_insights(prompts):
     cartes = ''.join(f'<div class="insight-card" style="--accent:{couleur}"><div class="insight-top"><span class="insight-ico">{image_icone(icone,couleur,19)}</span>{titre}</div><div class="insight-number">{valeur}</div><div class="insight-copy">{commentaire}</div></div>' for titre,valeur,commentaire,icone,couleur in donnees)
     st.html(f'<div class="insights-header"><div class="insights-title">{image_icone("ampoule",VIOLET)}Insights automatiques</div><div class="insights-filter">Calculés selon les filtres actifs</div></div><div class="insight-grid">{cartes}</div><div class="insight-note">Les indicateurs mesurent le volume de prompts et non la durée réelle d’utilisation.</div>')
 
-# 8. Les quatre pages d’analyse existantes
+# 8. Activité dans le temps, en UTC, pour les auteurs sélectionnés
+JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+
+
+def synthese_temps(messages, debut, fin):
+    # Le calendrier complet distingue les jours sans message des jours actifs.
+    calendrier = pd.date_range(debut, fin, freq="D", tz="UTC")
+    dates = messages["create_time"]
+    quotidien = dates.dt.normalize().value_counts().reindex(calendrier, fill_value=0)
+    grille = pd.crosstab(dates.dt.dayofweek, dates.dt.hour).reindex(
+        index=range(7), columns=range(24), fill_value=0
+    )
+    actifs = quotidien > 0
+    # Une journée sans message interrompt la série.
+    serie = int(actifs.groupby((~actifs).cumsum()).sum().max())
+    return quotidien, grille, serie
+
+
+def regrouper(quotidien, pas):
+    if pas == "Jour":
+        return quotidien
+    # La semaine va du lundi au dimanche. Les bords restent dans la période choisie.
+    freq = "W-MON" if pas == "Semaine" else "MS"
+    return quotidien.resample(freq, label="left", closed="left").sum()
+
+
+def intervalle(date, pas, debut, fin):
+    if pas == "Semaine":
+        dernier = date + pd.Timedelta(days=6)
+    elif pas == "Mois":
+        dernier = date + pd.offsets.MonthEnd(0)
+    else:
+        dernier = date
+    a, b = max(debut, date.date()), min(fin, dernier.date())
+    return f"{a:%d/%m/%Y}" if a == b else f"{a:%d/%m/%Y} – {b:%d/%m/%Y}"
+
+
+def unite(n, mot="message"):
+    return f"{nombre_fr(int(n))} {mot}" + ("s" if n > 1 else "")
+
+
+def resume_creneau(grille):
+    maxi = int(grille.to_numpy().max())
+    jour, heure = grille.stack().idxmax()
+    egalites = int((grille == maxi).sum().sum())
+    if egalites > 1:
+        return f"{egalites} créneaux à égalité avec {unite(maxi)} chacun."
+    return (f"Le {JOURS[jour].lower()} de {heure} h à {heure+1} h UTC est le créneau "
+            f"le plus actif avec {unite(maxi)} sur la période.")
+
+
+def tracer_temps(fig, cle, hauteur):
+    fig.update_layout(
+        template="plotly_dark", height=hauteur, margin=dict(l=4, r=8, t=9, b=4),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="Segoe UI, Arial", size=12, color="#C4D0E8"),
+        hoverlabel=dict(bgcolor="#16233B", font_color="#FFFFFF", bordercolor="#6476A0"),
+        separators=", ", showlegend=False
+    )
+    fig.update_xaxes(showgrid=False, zeroline=False, automargin=True, fixedrange=True)
+    fig.update_yaxes(automargin=True, zeroline=False, gridcolor="#31405A", fixedrange=True)
+    st.plotly_chart(fig, key=cle, width="stretch", theme=None,
+                    config={"displayModeBar": False, "responsive": True})
+
+
+def afficher_temps(messages, debut, fin, auteur):
+    if messages.empty:
+        st.info("Aucun message pour cette sélection. Élargissez la période ou réinitialisez les filtres.")
+        return
+    quotidien, grille, serie = synthese_temps(messages, debut, fin)
+    total = len(messages)
+    actifs = int((quotidien > 0).sum())
+    moyenne = f"{total/actifs:.1f}".replace(".", ",")
+    qui = {"Tous": "Utilisateur et assistant", "Assistant": "Assistant", "Utilisateur": "Utilisateur"}[auteur]
+    stats = [
+        ("Messages", nombre_fr(total), qui, "messages", VIOLET),
+        ("Jours actifs", nombre_fr(actifs), f"Sur {unite(len(quotidien), 'jour')} sélectionné{'s' if len(quotidien)>1 else ''}", "calendrier", CYAN),
+        ("Messages / jour actif", moyenne, "Jours sans message exclus", "moyenne", BLEU),
+        ("Plus longue série", unite(serie, "jour"), "Activité sans interruption", "pic", "#5EE2BC")
+    ]
+    cartes = "".join(
+        f'<div class="insight-card" style="--accent:{couleur}"><div class="insight-top">'
+        f'<span class="insight-ico">{image_icone(icone,couleur,18)}</span>{label}</div>'
+        f'<div class="insight-number">{valeur}</div><div class="insight-copy">{note}</div></div>'
+        for label, valeur, note, icone, couleur in stats
+    )
+    st.html(f'<div class="tempo-stats">{cartes}</div>')
+
+    with st.container(key="chart_tendance", border=True):
+        titre, choix = st.columns([1.3,1], vertical_alignment="center")
+        titre.html(f'<div class="chart-heading">{image_icone("pic", VIOLET)}Évolution des messages</div>')
+        defaut = "Jour" if len(quotidien) <= 45 else ("Semaine" if len(quotidien) <= 550 else "Mois")
+        pas = choix.segmented_control("Regrouper par", ["Jour", "Semaine", "Mois"],
+                                     default=defaut, key="pas_temps", label_visibility="collapsed",
+                                     width="stretch") or defaut
+        volumes = regrouper(quotidien, pas)
+        labels = [intervalle(d, pas, debut, fin) for d in volumes.index]
+        ticks = [f"{MOIS[d.month-1]} {d.year}" if pas == "Mois" else
+                 max(d.date(),debut).strftime("%d/%m/%y" if debut.year != fin.year else "%d/%m")
+                 for d in volumes.index]
+        marques = sorted({round(k*(len(volumes)-1)/6) for k in range(7)})
+        fig = go.Figure(go.Scatter(
+            x=list(range(len(volumes))), y=volumes.to_list(), text=labels,
+            mode="lines+markers" if len(volumes)<=65 else "lines",
+            line=dict(color="#B499FF", width=2.6), marker=dict(size=5, color="#C6A7FF"),
+            fill="tozeroy", fillcolor="rgba(145,102,255,0.18)",
+            hovertemplate="<b>%{text}</b><br>Messages · %{y:,d}<extra></extra>"
+        ))
+        pic = int(volumes.argmax())
+        fig.add_scatter(x=[pic], y=[int(volumes.max())], mode="markers",
+                        marker=dict(size=11, color=CYAN, line=dict(width=2, color="#19273F")),
+                        hoverinfo="skip")
+        fig.update_xaxes(tickvals=marques, ticktext=[ticks[i] for i in marques],
+                         range=[-.25,len(volumes)-.75] if len(volumes)>1 else [-1,1])
+        fig.update_yaxes(rangemode="tozero", tickformat=",d", nticks=5,
+                         dtick=1 if volumes.max()<5 else None)
+        fig.update_layout(hovermode="x")
+        tracer_temps(fig, "tendance", 225)
+        nb_pics = int((volumes == volumes.max()).sum())
+        precision = f" · {nb_pics} périodes à égalité" if nb_pics>1 else ""
+        st.html(f'<div class="tempo-note"><b>Maximum</b> · {labels[pic]} · {unite(volumes.max())}{precision}</div>')
+
+    with st.container(key="chart_creneaux", border=True):
+        maximum = int(grille.to_numpy().max())
+        palette = ["#26344F", "#474890", "#7658D9", "#A58BFF", "#64DFEE"]
+        echelle = "".join(f'<i style="background:{c}"></i>' for c in palette)
+        st.html(f'<div class="tempo-head"><div class="chart-heading">{image_icone("horloge",CYAN)}'
+                f'Activité par jour et par heure</div><div class="tempo-scale">0 {echelle} {unite(maximum)}</div></div>')
+        carte = go.Figure(go.Heatmap(
+            x=list(range(24)), y=[j[:3] for j in JOURS], z=grille.values.tolist(),
+            colorscale=palette, zmin=0, zmax=maximum, showscale=False, xgap=3, ygap=3,
+            customdata=[[f"{j} · {h:02d} h – {h+1:02d} h UTC" for h in range(24)] for j in JOURS],
+            hovertemplate="<b>%{customdata}</b><br>Messages · %{z:,d}<extra></extra>"
+        ))
+        carte.update_xaxes(tickvals=list(range(0,24,3)), ticktext=[f"{h} h" for h in range(0,24,3)])
+        carte.update_yaxes(autorange="reversed", showgrid=False)
+        tracer_temps(carte, "rythme", 222)
+        st.html(f'<div class="tempo-note">{resume_creneau(grille)}</div>')
+
+    # Conserver les deux répartitions marginales de la version initiale.
+    gauche, droite = st.columns(2)
+    for col, valeurs, noms, titre, cle, teinte in [
+        (gauche, grille.sum(axis=0), [f"{h} h" for h in range(24)], "Messages par heure (UTC)", "heures", VIOLET),
+        (droite, grille.sum(axis=1), [j[:3] for j in JOURS], "Messages par jour de semaine", "jours", BLEU)
+    ]:
+        fig = graphique_barres(noms, valeurs)
+        fig.update_traces(marker_color=[CYAN if v==valeurs.max() else teinte for v in valeurs],
+                          hovertemplate="%{x} · %{y:,d} messages<extra></extra>")
+        fig.update_yaxes(title="Messages", dtick=1 if valeurs.max()<5 else None)
+        fig.update_xaxes(type="category", tickmode="linear", dtick=3 if cle=="heures" else 1)
+        afficher_graphique(fig, col, titre, cle)
+
+
+# 9. Navigation entre les quatre analyses
 
 if page == "Vue d’ensemble":
     afficher_indicateurs(conversations, messages, prompts)
@@ -614,19 +780,7 @@ if page == "Vue d’ensemble":
         afficher_insights(prompts)
 
 elif page == "Analyse temporelle":
-    g1, g2 = st.columns(2)
-    heures = prompts["heure"].value_counts().reindex(range(24), fill_value=0)
-    jours = prompts["create_time"].dt.dayofweek.value_counts().reindex(range(7), fill_value=0)
-    noms = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
-    f1 = graphique_barres(heures.index, heures.values) if not prompts.empty else None
-    if f1 is not None:
-        f1.update_xaxes(title="Heure (UTC)", dtick=3)
-        f1.update_yaxes(title="Prompts")
-    f2 = graphique_barres(noms, jours.values) if not prompts.empty else None
-    if f2 is not None:
-        f2.update_yaxes(title="Prompts")
-    afficher_graphique(f1, g1, "Activité horaire", "heures")
-    afficher_graphique(f2, g2, "Activité par jour de la semaine", "jours")
+    afficher_temps(messages, debut, fin, auteur)
 
 elif page == "Analyse thématique":
     g1, g2 = st.columns(2)
@@ -686,8 +840,6 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
     bleu = "#1FABC5"
     fonce = "#17233B"
     gris = "#475569"
-    jours_fr = ["Lundi", "Mardi", "Mercredi", "Jeudi",
-                "Vendredi", "Samedi", "Dimanche"]
     mois_fr = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
                "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"]
 
@@ -743,8 +895,6 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
     moyenne = n_msg / n_conv if n_conv else 0
     dates = pd.to_datetime(prompts["create_time"], utc=True, errors="coerce").dropna()
     mensuel = dates.dt.strftime("%Y-%m").value_counts().sort_index()
-    heures = dates.dt.hour.value_counts().reindex(range(24), fill_value=0)
-    jours = dates.dt.dayofweek.value_counts().reindex(range(7), fill_value=0)
     roles = messages["role"].value_counts().reindex(["user", "assistant"], fill_value=0)
     conv_themes = conversations["categorie"].fillna("Autres").value_counts()
     msg_themes = messages["categorie"].fillna("Autres").value_counts()
@@ -794,32 +944,49 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
              f"{pic}", .155)
         pdf.savefig(fig)
 
-        # PAGE 2 : Analyse temporelle
+        # PAGE 2 : mêmes messages, calendrier et créneaux que dans la vue temporelle.
         fig = page("02  Analyse temporelle", 2)
-        ax = axe(fig, [.12, .54, .82, .20], "Activité selon l’heure de la journée (UTC)")
-        if not dates.empty:
-            ax.bar(heures.index, heures.values, color=violet, width=.75)
-            ax.set_xticks(range(0, 24, 3))
-            ax.set_ylabel("Prompts")
+        if messages.empty:
+            note(fig, "Aucune activité", "Aucun message ne correspond aux filtres choisis.", .74)
         else:
-            sans_donnees(ax)
-        ax = axe(fig, [.12, .28, .82, .18], "Activité selon le jour de la semaine")
-        if not dates.empty:
-            ax.bar(["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"], jours.values, color=bleu)
-            ax.set_ylabel("Prompts")
-            h = int(heures.idxmax())
-            j = int(jours.idxmax())
-            activite = dates.dt.date.value_counts()
-            texte = (f"Votre tranche horaire la plus active est {h:02d} h – {(h+1)%24:02d} h UTC "
-                     f"({nb(int(heures.max()))} prompts). Le {jours_fr[j].lower()} "
-                     f"concentre le plus de prompts ({nb(int(jours.max()))}). "
-                     f"Vous envoyez en moyenne {decimal(len(dates)/len(activite))} prompts par jour actif.")
-        else:
-            sans_donnees(ax)
-            texte = "Aucun prompt daté : impossible d’identifier une période privilégiée."
-        note(fig, "Interprétation", texte, .21)
-        note(fig, "Recommandation", "Comparez des périodes de même durée et tenez compte du fuseau UTC "
-             "pour mieux comprendre votre rythme. Les horodatages ne mesurent pas la durée réelle d’utilisation.", .108)
+            from matplotlib.colors import LinearSegmentedColormap
+            quotidien, grille, serie = synthese_temps(messages, debut, fin)
+            actifs = int((quotidien > 0).sum())
+            profils = {"user": "Utilisateur", "assistant": "Assistant"}
+            source = " et ".join(profils[r] for r in profils if r in messages["role"].values)
+            fig.text(.07, .778, f"Messages analysés · {source}", fontsize=10, color=fonce)
+            for i, (titre, valeur) in enumerate([
+                ("Messages", nb(n_msg)), ("Jours actifs", nb(actifs)),
+                ("Msg / jour actif", decimal(n_msg/actifs)), ("Plus longue série", unite(serie, "jour"))
+            ]):
+                x = .07 + i * .225
+                fig.text(x, .737, titre, fontsize=9, color=gris)
+                fig.text(x, .702, valeur, fontsize=17, weight="bold", color=violet)
+            ax = axe(fig, [.12, .48, .82, .15], "Messages par jour et par heure (UTC)")
+            couleurs = LinearSegmentedColormap.from_list("heures", ["#EDF1FC","#B2AFF4","#7952D8","#312173"])
+            maximum = int(grille.to_numpy().max())
+            ax.grid(False)
+            ax.pcolormesh(grille.to_numpy(), cmap=couleurs, vmin=0, vmax=maximum,
+                          edgecolors="white", linewidth=.65)
+            ax.set_ylim(7, 0)
+            ax.set_yticks([i+.5 for i in range(7)], [j[:3] for j in JOURS])
+            ax.set_xticks([h+.5 for h in range(0,24,3)], [f"{h} h" for h in range(0,24,3)])
+            ax.tick_params(length=0)
+            ax.spines[:].set_visible(False)
+            fig.text(.12, .438, f"Du plus clair au plus foncé · de 0 à {unite(maximum)} par créneau.", fontsize=9, color=gris)
+            for x, titre, valeurs, noms, couleur in [
+                (.115, "Messages par heure", grille.sum(axis=0), [str(h) for h in range(24)], violet),
+                (.565, "Messages par jour", grille.sum(axis=1), [j[:3] for j in JOURS], bleu)
+            ]:
+                ax = axe(fig, [x, .235, .37, .135], titre)
+                ax.bar(noms, valeurs.to_numpy(), color=couleur, width=.76)
+                if len(noms)>7:
+                    ax.set_xticks(range(0,24,4))
+                ax.yaxis.get_major_locator().set_params(integer=True)
+            pic = quotidien.idxmax()
+            note(fig, "Rythme d’activité", resume_creneau(grille) +
+                 f" Le maximum journalier atteint {unite(quotidien.max())} le {pic:%d/%m/%Y}. "
+                 "Ces volumes ne mesurent pas la durée d’utilisation.", .17)
         pdf.savefig(fig)
 
         # PAGE 3 : Analyse thématique
