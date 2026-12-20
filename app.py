@@ -451,10 +451,9 @@ st.html('''
 
 # 5. Données de la session. Le cache partagé est réservé à la démo.
 def reinitialiser_filtres():
-    # Un nouveau sélecteur synchronise le bouton actif avec le pas par défaut.
+    # Créer de nouveaux widgets afin de réinitialiser aussi les valeurs visibles.
+    st.session_state.revision_filtres = st.session_state.get("revision_filtres", 0) + 1
     st.session_state.revision_temps = st.session_state.get("revision_temps", 0) + 1
-    for cle in ["periode", "themes", "auteurs"]:
-        st.session_state.pop(cle, None)
 
 
 def changer_source(donnees=None):
@@ -504,14 +503,15 @@ afficher_entete()
 date_min = df_messages["create_time"].min().date()
 date_max = df_messages["create_time"].max().date()
 categories_disponibles = sorted(df_messages["categorie"].unique())
+revision = st.session_state.get("revision_filtres", 0)
 with st.sidebar:
     st.divider()
     st.html(f'<div class="sidebar-section">{image_icone("filtres", taille=19)} Filtres</div>')
     periode = st.date_input("Période", (date_min, date_max), min_value=date_min, max_value=date_max,
-                           format="DD/MM/YYYY", key="periode")
+                           format="DD/MM/YYYY", key=f"periode_{revision}")
     themes_selectionnes = st.multiselect("Thématiques", categories_disponibles,
-                                        placeholder="Toutes les thématiques", key="themes")
-    auteur = st.selectbox("Auteurs", ["Tous", "Utilisateur", "Assistant"], key="auteurs")
+                                        placeholder="Toutes les thématiques", key=f"themes_{revision}")
+    auteur = st.selectbox("Auteurs", ["Tous", "Utilisateur", "Assistant"], key=f"auteurs_{revision}")
     st.button("Réinitialiser les filtres", icon=":material/restart_alt:", key="reset", on_click=reinitialiser_filtres,
               width="stretch")
     zone_exports = st.sidebar.expander("Exporter les résultats", expanded=False)
