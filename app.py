@@ -1,5 +1,10 @@
 # AI Insight — application d’analyse personnelle des usages de ChatGPT
 import base64
+import codecs
+import json
+import re
+import zipfile
+import zlib
 from pathlib import Path
 
 import pandas as pd
@@ -94,134 +99,141 @@ def donnees_demo():
     return preparer_donnees(exemple())
 
 
+# Lecture de l'export en mémoire. On ne décompresse rien sur le disque.
+MIO = 1024 * 1024
+NOM_JSON = re.compile(r"conversations(?:[-_]\d+)?\.json", re.I)
+
+
+class ErreurImport(ValueError):
+    """Message à afficher sans contenu du fichier."""
+
+
+def lire_liste(flux):
+    """Décoder la liste par conversation pour limiter le pic de mémoire."""
+    decodeur = json.JSONDecoder()
+    lecteur = codecs.getreader("utf-8-sig")(flux)
+    tampon = ""
+    fin = False
+
+    def avancer():
+        nonlocal tampon, fin
+        suite = lecteur.read(128 * 1024)
+        fin = not suite
+        tampon += suite
+
+    def suivant():
+        nonlocal tampon
+        tampon = tampon.lstrip()
+        while not tampon and not fin:
+            avancer()
+            tampon = tampon.lstrip()
+        return tampon[:1]
+
+    if suivant() != "[":
+        raise ErreurImport("Choisis un fichier de conversations ChatGPT au format JSON.")
+    tampon = tampon[1:]
+    if suivant() != "]":
+        while True:
+            if suivant() != "{":
+                raise ErreurImport("Le fichier de conversations est incomplet ou invalide.")
+            while True:
+                try:
+                    objet, position = decodeur.raw_decode(tampon)
+                    break
+                except json.JSONDecodeError:
+                    if fin:
+                        raise
+                    if len(tampon) > 24 * MIO:
+                        raise ErreurImport("Une conversation est trop volumineuse ou illisible.")
+                    avancer()
+            yield objet
+            del objet
+            tampon = tampon[position:]
+            if suivant() == "]":
+                break
+            if suivant() != ",":
+                raise ErreurImport("Le JSON semble incomplet. Vérifie ton export.")
+            tampon = tampon[1:]
+    tampon = tampon[1:]
+    if suivant():
+        raise ErreurImport("Le fichier contient des données inattendues après la liste.")
+
+
+def lire_export(fichiers):
+    if not fichiers or len(fichiers) > 50 or sum(f.size for f in fichiers) > 200 * MIO:
+        raise ErreurImport("Sélectionne au maximum 50 fichiers et 200 Mo au total.")
+    for fichier in fichiers:
+        fichier.seek(0)
+    if any(f.name.lower().endswith(".zip") for f in fichiers):
+        if len(fichiers) != 1:
+            raise ErreurImport("Sélectionne un seul ZIP ou plusieurs JSON séparés.")
+        with zipfile.ZipFile(fichiers[0]) as archive:
+            parties = [p for p in archive.infolist()
+                       if not p.is_dir() and NOM_JSON.fullmatch(Path(p.filename).name)]
+            if not parties:
+                raise ErreurImport("Aucun fichier conversations.json ou conversations-000.json dans ce ZIP.")
+            if len(parties) > 50 or sum(p.file_size for p in parties) > 300 * MIO:
+                raise ErreurImport("Le ZIP dépasse 50 fichiers de conversations ou 300 Mo de JSON décompressés.")
+            for partie in parties:
+                if partie.flag_bits & 1 or partie.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise ErreurImport("Extrais les JSON de ce ZIP sur ton ordinateur, puis importe-les ensemble.")
+                with archive.open(partie) as flux:
+                    yield from lire_liste(flux)
+    else:
+        for fichier in fichiers:
+            if not fichier.name.lower().endswith(".json"):
+                raise ErreurImport("Ce format n’est pas pris en charge. Choisis des JSON ou un ZIP.")
+            yield from lire_liste(fichier)
+
+
 def preparer_donnees(conversations_importees):
-
-    conversations = []
-    messages = []
-
-    # Extraction des données
-
+    # Seuls les champs utilisés par les analyses sont conservés.
+    themes = {}
+    lignes = []
+    caracteres = 0
     for conv in conversations_importees:
+        cid = conv.get("conversation_id") or conv.get("id")
+        noeuds = conv.get("mapping")
+        if not isinstance(cid, str) or not cid or not isinstance(noeuds, dict):
+            raise ErreurImport("Format non reconnu. Sélectionne uniquement les JSON de conversations ChatGPT.")
+        themes[cid] = classifier_theme(conv.get("title") or "")
+        if len(themes) > 30000:
+            raise ErreurImport("Import trop volumineux. Utilise moins de fichiers JSON.")
+        for cle, noeud in noeuds.items():
+            message = noeud.get("message") if isinstance(noeud, dict) else None
+            if not isinstance(message, dict):
+                continue
+            auteur = message.get("author")
+            role = auteur.get("role") if isinstance(auteur, dict) else None
+            if role not in ("user", "assistant"):
+                continue
+            date = message.get("create_time")
+            if not isinstance(date, (float, int)) or not 0 < date < 4102444800:
+                continue
+            contenu = message.get("content")
+            texte = ""
+            if role == "user" and isinstance(contenu, dict):
+                parties = contenu.get("parts")
+                if isinstance(parties, list):
+                    texte = " ".join(p for p in parties if isinstance(p, str))
+            caracteres += len(texte)
+            if len(lignes) >= 150000 or caracteres > 25 * MIO:
+                raise ErreurImport("Export trop volumineux pour la démo en ligne. Importe moins de JSON à la fois.")
+            identifiant = message.get("id") or cle
+            lignes.append((cid, str(identifiant), role, date, texte))
+    if not lignes:
+        raise ErreurImport("Aucun message daté à analyser. Vérifie les fichiers sélectionnés.")
 
-        conversation_id = conv.get("conversation_id") or conv.get("id")
-
-        conversations.append({
-            "conversation_id": conversation_id,
-            "title": conv.get("title"),
-            "create_time": conv.get("create_time"),
-            "update_time": conv.get("update_time"),
-            "model": conv.get("default_model_slug"),
-            "is_archived": conv.get("is_archived"),
-            "is_starred": conv.get("is_starred"),
-            "is_study_mode": conv.get("is_study_mode")
-        })
-
-        for node in (conv.get("mapping") or {}).values():
-
-            message = node.get("message")
-
-            if message is not None:
-
-                role = message.get("author", {}).get("role")
-
-                if role in ["user", "assistant"]:
-
-                    messages.append({
-                        "message_id": message.get("id"),
-                        "conversation_id": conversation_id,
-                        "role": role,
-                        "create_time": message.get("create_time"),
-                        "content": message.get("content")
-                    })
-
-    # Création des DataFrames
-
-    df_conv = pd.DataFrame(conversations)
-    df_msg = pd.DataFrame(messages)
-
-    if df_conv.empty or df_msg.empty:
-        raise ValueError("Aucune donnée exploitable dans cet export.")
-
-    # Nettoyage des données
-
-    df_conv = df_conv.dropna(subset=["conversation_id"])
-
-    df_conv = df_conv.drop_duplicates(
-        subset=["conversation_id"]
-    )
-
-    df_msg = df_msg.drop_duplicates(
-        subset=["conversation_id", "message_id"]
-    )
-
-    df_conv["model"] = df_conv["model"].fillna("Non renseigné")
-    df_conv["title"] = df_conv["title"].fillna("Sans titre")
-
-    # Conversion des dates
-
-    for colonne in ["create_time", "update_time"]:
-
-        df_conv[colonne] = pd.to_datetime(
-            df_conv[colonne],
-            unit="s",
-            utc=True,
-            errors="coerce"
-        )
-
-    df_msg["create_time"] = pd.to_datetime(
-        df_msg["create_time"],
-        unit="s",
-        utc=True,
-        errors="coerce"
-    )
-
-    # Extraction du texte
-
-    def extraire_texte(contenu):
-
-        if not isinstance(contenu, dict):
-            return ""
-
-        textes = []
-
-        for partie in contenu.get("parts", []):
-
-            if isinstance(partie, str):
-                textes.append(partie)
-
-        return " ".join(textes)
-
-    df_msg["texte"] = df_msg["content"].apply(extraire_texte)
-
-    # Création des variables d'analyse
-
-    df_msg["annee"] = df_msg["create_time"].dt.year
-    df_msg["mois"] = df_msg["create_time"].dt.month
+    df_msg = pd.DataFrame(lignes, columns=["conversation_id", "message_id", "role", "create_time", "texte"])
+    df_msg = df_msg.drop_duplicates(["conversation_id", "message_id"]).copy()
+    df_msg["create_time"] = pd.to_datetime(df_msg["create_time"], unit="s", utc=True)
     df_msg["date"] = df_msg["create_time"].dt.date
-    df_msg["jour"] = df_msg["create_time"].dt.day_name()
     df_msg["heure"] = df_msg["create_time"].dt.hour
-
-    df_msg["nombre_caracteres"] = df_msg["texte"].str.len()
-
-    df_msg["nombre_mots"] = (
-        df_msg["texte"].str.split().str.len()
-    )
-
-    # Classification thématique
-
-    df_conv["categorie"] = df_conv["title"].apply(
-        classifier_theme
-    )
-
-    df_msg = df_msg.merge(
-        df_conv[["conversation_id", "categorie"]],
-        on="conversation_id",
-        how="left"
-    )
-
-    df_msg["categorie"] = df_msg["categorie"].fillna("Autres")
-
+    df_msg["nombre_mots"] = df_msg["texte"].map(lambda texte: len(texte.split()))
+    df_msg["categorie"] = df_msg["conversation_id"].map(themes)
+    df_conv = df_msg[["conversation_id", "categorie"]].drop_duplicates()
     return df_conv, df_msg
+
 
 # 3. Identité visuelle commune
 VIOLET = "#A78BFA"
@@ -364,11 +376,11 @@ def afficher_entete():
     logo = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#B18AFB"/><stop offset="1" stop-color="#5145DB"/></linearGradient></defs><rect width="56" height="56" rx="14" fill="url(#g)"/><rect x="12" y="31" width="7" height="14" rx="2" fill="white"/><rect x="24" y="21" width="7" height="24" rx="2" fill="white"/><rect x="36" y="10" width="7" height="35" rx="2" fill="white"/></svg>'''
     image = base64.b64encode(logo.encode()).decode()
     campus = base64.b64encode((Path(__file__).parent / "pege.jpg").read_bytes()).decode()
-    st.html(f'''<div class="hero"><div class="hero-campus"><img src="data:image/jpeg;base64,{campus}" alt="Façade du PEGE"><span class="hero-photo-credit">Photo : Jonathan M · CC BY-SA 3.0</span></div><div class="hero-academique">Université de Strasbourg</div><div class="hero-title"><img src="data:image/svg+xml;base64,{image}" alt=""> <div>AI <span>Insight</span></div></div><div class="hero-subtitle">ANALYSE DES USAGES DE L’IA · DÉMONSTRATION</div><div class="hero-line"></div></div>''')
+    st.html(f'''<div class="hero"><div class="hero-campus"><img src="data:image/jpeg;base64,{campus}" alt="Façade du PEGE"><span class="hero-photo-credit">Photo : Jonathan M · CC BY-SA 3.0</span></div><div class="hero-academique">Université de Strasbourg</div><div class="hero-title"><img src="data:image/svg+xml;base64,{image}" alt=""> <div>AI <span>Insight</span></div></div><div class="hero-subtitle">ANALYSE DES USAGES DE L’IA · {"MON EXPORT" if importe else "DÉMONSTRATION"}</div><div class="hero-line"></div></div>''')
 
 
 def titre_section(titre, debut, fin):
-    st.html(f'<div class="section-head"><div><div class="section-name">{titre}</div><div class="section-period">Activité simulée · {debut:%d/%m/%Y} — {fin:%d/%m/%Y} · UTC</div></div></div>')
+    st.html(f'<div class="section-head"><div><div class="section-name">{titre}</div><div class="section-period">{"Activité importée" if importe else "Activité simulée"} · {debut:%d/%m/%Y} — {fin:%d/%m/%Y} · UTC</div></div></div>')
 
 
 def nombre_fr(n):
@@ -399,7 +411,7 @@ if "page" not in st.session_state or st.session_state.page not in PAGES:
     st.session_state.page = "Vue d’ensemble"
 
 with st.sidebar:
-    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.0</div>')
+    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.1</div>')
     for i, (nom, icone) in enumerate(PAGES.items()):
         if st.button(nom, icon=icone, key=f"nav_{i}",
                      type="primary" if st.session_state.page == nom else "secondary", width="stretch"):
@@ -428,16 +440,54 @@ st.html('''
 </style>
 ''')
 
-afficher_entete()
-
-# 5. Données de démonstration
+# 5. Données de la session. Le cache partagé est réservé à la démo.
 def reinitialiser_filtres():
     for cle in ["periode", "themes", "auteurs"]:
         st.session_state.pop(cle, None)
 
 
-df_conversations, df_messages = donnees_demo()
-st.sidebar.caption("Démonstration · Données fictives")
+def changer_source(donnees=None):
+    reinitialiser_filtres()
+    st.session_state.pop("analyse_importee", None)
+    if donnees is not None:
+        st.session_state.analyse_importee = donnees
+    # Remplacer le sélecteur pour vider la liste de fichiers de la session.
+    st.session_state.numero_import = st.session_state.get("numero_import", 0) + 1
+
+
+importe = "analyse_importee" in st.session_state
+with st.sidebar:
+    st.caption("Export importé · Session en cours" if importe else "Démonstration · Données fictives")
+    with st.expander("Importer un export ChatGPT", icon=":material/upload_file:"):
+        st.caption("Les fichiers sont envoyés au serveur Streamlit dès la sélection. Privilégie des JSON anonymisés. Un ZIP peut contenir d’autres informations privées.")
+        fichiers = st.file_uploader(
+            "Un ZIP ou plusieurs JSON", type=["json", "zip"], accept_multiple_files=True,
+            key=f"fichiers_{st.session_state.get('numero_import', 0)}"
+        )
+        st.caption("Sélectionne ensemble les parties conversations-000.json, conversations-001.json, etc. Limite totale de 200 Mo.")
+        if st.button("Analyser l’export", key="analyser", disabled=not fichiers, width="stretch"):
+            try:
+                with st.spinner("Lecture des conversations…"):
+                    nouvelles_donnees = preparer_donnees(lire_export(fichiers))
+            except ErreurImport as erreur:
+                st.error(str(erreur))
+            except (ValueError, TypeError, RecursionError, RuntimeError, EOFError, OSError,
+                    zipfile.BadZipFile, zlib.error, OverflowError, NotImplementedError):
+                st.error("Lecture impossible. Vérifie le format et l’intégrité des fichiers JSON ou ZIP.")
+            else:
+                changer_source(nouvelles_donnees)
+                st.rerun()
+    if importe:
+        st.button("Effacer et revenir à la démo", key="effacer", on_click=changer_source,
+                  icon=":material/delete:", width="stretch")
+
+if importe:
+    df_conversations, df_messages = st.session_state.analyse_importee
+else:
+    df_conversations, df_messages = donnees_demo()
+
+afficher_entete()
+
 # 6. Filtres dynamiques
 
 date_min = df_messages["create_time"].min().date()
@@ -609,7 +659,7 @@ elif page == "Analyse des prompts":
     for texte in prompts["texte"].fillna(""):
         for mot in str(texte).lower().split():
             mot = mot.strip(".,!?;:()[]")
-            if len(mot) > 2 and mot.isalpha() and mot not in mots_exclus:
+            if 2 < len(mot) <= 45 and mot.isalpha() and mot not in mots_exclus:
                 frequences[mot] = frequences.get(mot, 0) + 1
     df_mots = pd.DataFrame(list(frequences.items()), columns=["mot", "frequence"])
     df_mots = df_mots.sort_values("frequence", ascending=False).head(15)
@@ -625,7 +675,7 @@ with st.sidebar:
     synthese["role"] = synthese["role"].replace({"user":"Utilisateur", "assistant":"Assistant"})
     synthese.columns = ["Date UTC", "Thématique", "Auteur", "Conversations distinctes", "Messages"]
     zone_exports.download_button("Export CSV", data=synthese.to_csv(index=False, sep=";").encode("utf-8-sig"),
-        file_name="AI_Insight_demo.csv", mime="text/csv", icon=":material/download:")
+        file_name="AI_Insight_export.csv" if importe else "AI_Insight_demo.csv", mime="text/csv", icon=":material/download:")
 
 # DEBUT RAPPORT PDF AI INSIGHT
 def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
@@ -662,12 +712,12 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
             bord.set_visible(False)
         bande.text(.07, .72, "AI Insight", fontsize=24,
                    color="white", weight="bold", va="center")
-        bande.text(.07, .28, "Rapport de démonstration", fontsize=12,
+        bande.text(.07, .28, "Rapport d’analyse" if importe else "Rapport de démonstration", fontsize=12,
                    color="#C4B5FD", va="center")
         fig.text(.07, .84, titre, fontsize=19, weight="bold", color=fonce)
         fig.text(.07, .81, f"Période sélectionnée : {debut:%d/%m/%Y} – {fin:%d/%m/%Y} · UTC",
                  fontsize=9, color=gris)
-        fig.text(.07, .035, "AI Insight  •  Démonstration  •  Données fictives", fontsize=8, color=gris)
+        fig.text(.07, .035, "AI Insight  •  Export importé" if importe else "AI Insight  •  Démonstration  •  Données fictives", fontsize=8, color=gris)
         fig.text(.93, .035, f"{numero} / 4", ha="right", fontsize=8, color=gris)
         return fig
 
@@ -832,7 +882,7 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
         note(fig, "Interprétation", texte, .41)
         note(fig, "Recommandation", reco, .29)
         note(fig, "Limites et confidentialité",
-             "Les résultats dépendent des données simulées et des filtres sélectionnés. "
+             "Les résultats dépendent des données actives et des filtres sélectionnés. "
              "Les durées réelles et la qualité des réponses ne sont pas mesurées. "
              "Les contenus des prompts, titres de conversations et mots personnels ne sont pas reproduits.", .16)
         pdf.savefig(fig)

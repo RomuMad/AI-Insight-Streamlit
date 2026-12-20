@@ -1,5 +1,12 @@
 # AI Insight
-Projet étudiant de Programmation 1 à l’Université de Strasbourg. Ce tableau de bord analyse les usages de l’IA à partir de 240 conversations fictives générées en Python. Il ne contient aucun export personnel et ne demande aucun fichier au visiteur.
+Projet étudiant de Programmation 1 à l’Université de Strasbourg. Ce tableau de bord analyse les usages de l’IA à partir de 240 conversations fictives générées en Python. La démo ne contient aucun export personnel.
+
+## Analyser un export ChatGPT
+Dans la barre latérale, ouvrir **Importer un export ChatGPT**. Choisir le ZIP ou sélectionner ensemble les JSON de conversations, puis cliquer sur **Analyser l’export**. Les données remplacent la démo pour la session en cours. Les filtres, graphiques et téléchargements suivent la source active. **Effacer et revenir à la démo** retire les résultats importés de la session.
+
+Dès la sélection, Streamlit reçoit les fichiers sur son serveur. Préférer des JSON anonymisés au ZIP complet, qui peut aussi contenir des pièces jointes. Le code ne sauvegarde aucun fichier importé sur disque ou dans GitHub. Seules les données fictives utilisent le cache partagé. Les mots fréquents peuvent révéler des informations privées à l’écran. Pour des données sensibles, exécuter le projet sur son ordinateur.
+
+L’application lit les listes JSON ChatGPT comportant un identifiant et un champ `mapping`. Elle compte les messages utilisateur et assistant datés, toutes branches incluses, en dédupliquant les identifiants. Les éléments sans date exploitable sont ignorés. Dans le ZIP, seuls `conversations.json` et les fichiers de conversations numérotés sont analysés. Les limites sont de 200 Mo envoyés, 50 fichiers JSON, 300 Mo de JSON décompressés, 30 000 conversations et 150 000 messages avant déduplication. Les très longues conversations et les textes dépassant 25 millions de caractères au total peuvent nécessiter un traitement local par lots.
 
 ## Lancer la démonstration
 Avec Python 3.12, depuis le dossier contenant le fichier app.py, exécuter les deux commandes suivantes.
