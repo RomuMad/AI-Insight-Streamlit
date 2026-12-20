@@ -29,5 +29,10 @@ La courbe et la carte horaire comptent les messages des auteurs sélectionnés. 
 
 Le calendrier UTC inclut les jours sans message. Un jour actif compte au moins un message. La moyenne par jour actif exclut les jours vides. La plus longue série compte les jours actifs consécutifs dans la période. Les semaines commencent le lundi et les périodes partielles sont limitées aux dates choisies. La carte additionne les messages de chaque créneau sur toute la sélection. Les couleurs indiquent les volumes, jamais une durée de connexion.
 
+## Analyse thématique
+Le classement, l’anneau et le graphique d’évolution suivent le choix **Conversations** ou **Messages**. Les couleurs restent identiques d’un graphique à l’autre. Chaque conversation apparaît une seule fois, à la date de son premier message dans la sélection. Chaque message est daté séparément. Le graphique regroupe les résultats par jour jusqu’à 45 jours, puis par mois jusqu’à 1 096 jours, puis par année.
+
+Les pourcentages utilisent comme dénominateur le total des conversations ou le total des messages filtrés. Les jours actifs correspondent aux dates distinctes de chaque thème et ne doivent pas être additionnés entre thèmes. La page 3 du PDF compare les deux répartitions. Les catégories sont attribuées par ordre de priorité à partir du titre, sans analyse sémantique du contenu. « Autres » désigne les titres sans correspondance.
+
 ## Photographie
 [Absolute pege strasbourg 01.JPG](https://commons.wikimedia.org/wiki/File:Absolute_pege_strasbourg_01.JPG) de Jonathan M, mars 2008, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Le fichier original est conservé dans le dépôt. L’application ne charge plus cette photo.

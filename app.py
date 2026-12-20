@@ -338,6 +338,19 @@ st.html('''
 
 .st-key-chart_tendance [role="radio"][aria-checked="true"],
 .st-key-chart_tendance [role="radio"][aria-checked="true"] p {color:#E7DFFF !important;}
+.th-liste {display:flex;flex-direction:column;gap:12px;padding:4px 5px;}
+.th-ligne {display:grid;grid-template-columns:1fr auto 59px;gap:6px 12px;align-items:center;font-size:13px;color:#e3eaf9;font-variant-numeric:tabular-nums;}
+.th-nom,.th-legende span {display:flex;align-items:center;gap:8px;line-height:1.2;}
+.th-ligne span {text-align:right;color:#becde5;}
+.th-nom i,.th-legende i {width:9px;height:9px;flex-shrink:0;border-radius:3px;background:var(--teinte);}
+.th-piste {grid-column:1/-1;background:#2c3c56;border-radius:5px;height:5px;}
+.th-piste div {background:var(--teinte);border-radius:5px;height:100%;}
+.th-legende {display:flex;gap:8px 18px;font-size:12px;color:#c5d2e8;flex-wrap:wrap;}
+.th-bilan {display:flex;align-items:center;gap:9px;border-top:1px solid #354560;padding:12px 0 0;color:#d4def2;font-size:13px;line-height:1.5;}
+.th-bilan img {flex:none;}
+.st-key-chart_theme_parts [role="radio"][aria-checked="true"] p {color:#ebdfff !important;}
+@media (max-width:620px){.th-ligne {font-size:12px;gap:5px 7px;}.th-liste {padding:0;}}
+
 .tempo-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;}
 .tempo-stats .insight-card {border-top:2px solid var(--accent);padding:13px 15px 14px;}
 .tempo-stats .insight-number {font-size:clamp(23px,2.1vw,30px);margin:7px 0 2px;line-height:1.15;}
@@ -420,7 +433,7 @@ if "page" not in st.session_state or st.session_state.page not in PAGES:
     st.session_state.page = "Vue d’ensemble"
 
 with st.sidebar:
-    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.2</div>')
+    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.3</div>')
     for i, (nom, icone) in enumerate(PAGES.items()):
         if st.button(nom, icon=icone, key=f"nav_{i}",
                      type="primary" if st.session_state.page == nom else "secondary", width="stretch"):
@@ -669,7 +682,7 @@ def resume_creneau(grille):
             f"le plus actif avec {unite(maxi)} sur la période.")
 
 
-def tracer_temps(fig, cle, hauteur):
+def tracer_analyse(fig, cle, hauteur):
     fig.update_layout(
         template="plotly_dark", height=hauteur, margin=dict(l=4, r=8, t=9, b=4),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
@@ -681,6 +694,16 @@ def tracer_temps(fig, cle, hauteur):
     fig.update_yaxes(automargin=True, zeroline=False, gridcolor="#31405A", fixedrange=True)
     st.plotly_chart(fig, key=cle, width="stretch", theme=None,
                     config={"displayModeBar": False, "responsive": True})
+
+
+def afficher_cartes_analyse(stats):
+    cartes = "".join(
+        f'<div class="insight-card" style="--accent:{couleur}"><div class="insight-top">'
+        f'<span class="insight-ico">{image_icone(icone,couleur,18)}</span>{label}</div>'
+        f'<div class="insight-number">{valeur}</div><div class="insight-copy">{note}</div></div>'
+        for label, valeur, note, icone, couleur in stats
+    )
+    st.html(f'<div class="tempo-stats">{cartes}</div>')
 
 
 def afficher_temps(messages, debut, fin, auteur):
@@ -698,13 +721,7 @@ def afficher_temps(messages, debut, fin, auteur):
         ("Messages / jour actif", moyenne, "Jours sans message exclus", "moyenne", BLEU),
         ("Plus longue série", unite(serie, "jour"), "Activité sans interruption", "pic", "#5EE2BC")
     ]
-    cartes = "".join(
-        f'<div class="insight-card" style="--accent:{couleur}"><div class="insight-top">'
-        f'<span class="insight-ico">{image_icone(icone,couleur,18)}</span>{label}</div>'
-        f'<div class="insight-number">{valeur}</div><div class="insight-copy">{note}</div></div>'
-        for label, valeur, note, icone, couleur in stats
-    )
-    st.html(f'<div class="tempo-stats">{cartes}</div>')
+    afficher_cartes_analyse(stats)
 
     with st.container(key="chart_tendance", border=True):
         titre, choix = st.columns([1.3,1], vertical_alignment="center")
@@ -739,7 +756,7 @@ def afficher_temps(messages, debut, fin, auteur):
         fig.update_yaxes(rangemode="tozero", tickformat=",d", nticks=5,
                          dtick=1 if volumes.max()<5 else None)
         fig.update_layout(hovermode="x")
-        tracer_temps(fig, "tendance", 225)
+        tracer_analyse(fig, "tendance", 225)
         nb_pics = int((volumes == volumes.max()).sum())
         precision = f" · {nb_pics} périodes à égalité" if nb_pics>1 else ""
         st.html(f'<div class="tempo-note"><b>Maximum</b> · {labels[pic]} · {unite(volumes.max())}{precision}</div>')
@@ -758,7 +775,7 @@ def afficher_temps(messages, debut, fin, auteur):
         ))
         carte.update_xaxes(tickvals=list(range(0,24,3)), ticktext=[f"{h} h" for h in range(0,24,3)])
         carte.update_yaxes(autorange="reversed", showgrid=False)
-        tracer_temps(carte, "rythme", 222)
+        tracer_analyse(carte, "rythme", 222)
         st.html(f'<div class="tempo-note">{resume_creneau(grille)}</div>')
 
     # Conserver les deux répartitions marginales de la version initiale.
@@ -773,6 +790,138 @@ def afficher_temps(messages, debut, fin, auteur):
         fig.update_yaxes(title="Messages", dtick=1 if valeurs.max()<5 else None)
         fig.update_xaxes(type="category", tickmode="linear", dtick=3 if cle=="heures" else 1)
         afficher_graphique(fig, col, titre, cle)
+
+
+# Analyse thématique : réutiliser les catégories du notebook.
+COULEURS_THEMES = dict(zip([*categories, "Autres"], [
+    "#A88BFA", "#35D3E5", "#609FF7", "#F5AB55",
+    "#F2779E", "#51D6A3", "#DF8BFA", "#94A3B8"
+]))
+
+
+def synthese_themes(messages):
+    tableau = messages.groupby("categorie").agg(
+        Conversations=("conversation_id", "nunique"),
+        Messages=("role", "size"),
+        Jours=("date", "nunique")
+    )
+    tableau["Moyenne"] = tableau["Messages"] / tableau["Conversations"]
+    return tableau.sort_values("Conversations", ascending=False, kind="stable")
+
+
+def pourcentage(valeur, total):
+    return f"{100 * valeur / total:.1f} %".replace(".", ",")
+
+
+def dominants(serie):
+    noms = serie.index[serie == serie.max()]
+    return noms[0] if len(noms) == 1 else f"{len(noms)} thèmes à égalité"
+
+
+def evolution_themes(messages, debut, fin, mesure):
+    # Chaque conversation est affectée au premier message de la sélection.
+    if mesure == "Conversations":
+        dates = messages.groupby(["categorie", "conversation_id"])["create_time"].min().reset_index()
+    else:
+        dates = messages[["categorie", "create_time"]]
+    duree = (fin - debut).days + 1
+    freq, periode = ("D", "jour") if duree <= 45 else (("M", "mois") if duree <= 1096 else ("Y", "an"))
+    calendrier = pd.period_range(debut, fin, freq=freq)
+    index = dates["create_time"].dt.tz_localize(None).dt.to_period(freq)
+    volumes = pd.crosstab(index, dates["categorie"]).reindex(calendrier, fill_value=0)
+    if freq == "D":
+        labels = [d.strftime("%d/%m") for d in calendrier]
+    elif freq == "M":
+        labels = [f"{MOIS[d.month-1]} {d.year}" for d in calendrier]
+    else:
+        labels = [str(d.year) for d in calendrier]
+    return volumes, labels, periode
+
+
+def commentaire_theme(tableau):
+    parts = tableau["Messages"]/tableau["Messages"].sum() - tableau["Conversations"]/tableau["Conversations"].sum()
+    theme = parts.idxmax()
+    if len(tableau) == 1:
+        return "Un seul thème est présent dans cette sélection."
+    if parts.max() < .0005:
+        return "Les messages et les conversations se répartissent dans les mêmes proportions entre les thèmes."
+    p_msg = pourcentage(tableau.at[theme,"Messages"], tableau["Messages"].sum())
+    p_conv = pourcentage(tableau.at[theme,"Conversations"], tableau["Conversations"].sum())
+    return f"« {theme} » représente {p_msg} des messages pour {p_conv} des conversations. Les échanges y comptent plus de messages que la moyenne."
+
+
+def afficher_themes(messages, debut, fin):
+    if messages.empty:
+        st.info("Aucun message pour cette sélection. Élargissez la période ou réinitialisez les filtres.")
+        return
+    tableau = synthese_themes(messages)
+    conv, msg = tableau["Conversations"], tableau["Messages"]
+    stats = [
+        ("Thèmes présents", str(len(tableau)), unite(conv.sum(), "conversation"), "source", VIOLET),
+        ("Top conversations", pourcentage(conv.max(), conv.sum()), dominants(conv), "conversations", CYAN),
+        ("Top messages", pourcentage(msg.max(), msg.sum()), dominants(msg), "messages", BLEU),
+        ("Messages / conversation", f"{len(messages)/conv.sum():.1f}".replace(".", ","), unite(len(messages)), "moyenne", "#5EE2BC")
+    ]
+    afficher_cartes_analyse(stats)
+    with st.container(key="chart_theme_parts", border=True):
+        titre, choix = st.columns([1.2, 1], vertical_alignment="center")
+        titre.html(f'<div class="chart-heading">{image_icone("anneau", VIOLET)}Répartition par thème</div>')
+        mesure = choix.segmented_control("Mesure des graphiques", ["Conversations", "Messages"],
+                                        default="Conversations", key=f"mesure_theme_{revision}_{st.session_state.get('mode_theme',0)}",
+                                        label_visibility="collapsed", width="stretch")
+        if mesure is None:
+            st.session_state.mode_theme = st.session_state.get("mode_theme", 0) + 1
+            st.rerun()
+        volumes = tableau[mesure].sort_values(ascending=False, kind="stable")
+        total = int(volumes.sum())
+        couleurs = [COULEURS_THEMES[t] for t in volumes.index]
+        gauche, droite = st.columns([1, 1.65], vertical_alignment="center", gap="medium")
+        with gauche:
+            anneau = go.Figure(go.Pie(
+                labels=volumes.index.tolist(), values=volumes.tolist(), hole=.73,
+                textinfo="none", sort=False, direction="clockwise",
+                marker=dict(colors=couleurs, line=dict(color="#18263E", width=3)),
+                hovertemplate="<b>%{label}</b><br>%{value:,d} "+mesure.lower()+" · %{percent:.1%}<extra></extra>"
+            ))
+            anneau.add_annotation(x=.5, y=.5, xref="paper", yref="paper", showarrow=False,
+                text=f"<b>{nombre_fr(total)}</b><br><span style='font-size:13px;color:#BECBE4'>{mesure}</span>",
+                font=dict(size=29, color="#F6FAFF"))
+            tracer_analyse(anneau, "anneau_themes", 242)
+        with droite:
+            lignes = []
+            for (nom, val), couleur in zip(volumes.items(), couleurs):
+                lignes.append(f'<div class="th-ligne" style="--teinte:{couleur}">'
+                    f'<div class="th-nom"><i></i>{nom}</div><b>{nombre_fr(int(val))}</b>'
+                    f'<span>{pourcentage(val,total)}</span><div class="th-piste">'
+                    f'<div style="width:{100*val/volumes.max():.4f}%"></div></div></div>')
+            st.html('<div class="th-liste">' + ''.join(lignes) + '</div>')
+        st.html(f'<div class="th-bilan">{image_icone("ampoule", CYAN, 18)}<div>{commentaire_theme(tableau)}</div></div>')
+
+    evolution, noms, periode = evolution_themes(messages, debut, fin, mesure)
+    with st.container(key="chart_theme_temps", border=True):
+        st.html(f'<div class="chart-heading">{image_icone("barres", CYAN)}{mesure} par {periode} et par thème</div>')
+        fig = go.Figure()
+        for theme in volumes.index:
+            fig.add_bar(name=theme, x=list(range(len(noms))), y=evolution[theme].tolist(),
+                        marker_color=COULEURS_THEMES[theme], customdata=noms,
+                        hovertemplate="<b>%{customdata}</b><br>"+theme+" · %{y:,d}<extra></extra>")
+        idx = sorted({round(k*(len(noms)-1)/6) for k in range(7)})
+        fig.update_xaxes(tickvals=idx, ticktext=[noms[i] for i in idx])
+        fig.update_yaxes(rangemode="tozero", tickformat=",d", nticks=6,
+                         dtick=1 if evolution.sum(axis=1).max()<5 else None)
+        fig.update_layout(barmode="stack", bargap=.2 if len(noms)>2 else .65)
+        tracer_analyse(fig, "evolution_themes", 235)
+        legende = ''.join(f'<span><i style="background:{COULEURS_THEMES[t]}"></i>{t}</span>' for t in volumes.index)
+        st.html(f'<div class="th-legende">{legende}</div>')
+        if mesure == "Conversations":
+            st.caption("Chaque conversation est comptée une fois, à la date de son premier message dans la sélection.")
+    with st.container(key="chart_theme_detail", border=True):
+        st.html(f'<div class="chart-heading">{image_icone("source", VIOLET)}Détail des échanges</div>')
+        detail = tableau.loc[volumes.index].reset_index()
+        detail.columns = ["Thème", "Conversations", "Messages", "Jours actifs", "Msg / conversation"]
+        detail["Msg / conversation"] = detail["Msg / conversation"].map(lambda v: f"{v:.1f}".replace(".", ","))
+        st.dataframe(detail, hide_index=True, width="stretch")
+        st.caption("Le premier mot-clé trouvé dans le titre détermine le thème selon l’ordre des catégories. « Autres » regroupe les titres sans correspondance. Ce classement est approximatif.")
 
 
 # 9. Navigation entre les quatre analyses
@@ -791,17 +940,7 @@ elif page == "Analyse temporelle":
     afficher_temps(messages, debut, fin, auteur)
 
 elif page == "Analyse thématique":
-    g1, g2 = st.columns(2)
-    themes = conversations["categorie"].value_counts()
-    f1 = graphique_barres(themes.values, themes.index, horizontal=True) if not themes.empty else None
-    themes_msg = messages["categorie"].value_counts()
-    f2 = None
-    if not themes_msg.empty:
-        f2 = go.Figure(go.Pie(labels=themes_msg.index, values=themes_msg.values, hole=.62,
-                              marker=dict(colors=PALETTE), textinfo="percent", textposition="inside"))
-        f2.update_layout(showlegend=True, legend=dict(orientation="h", x=0, y=-.03, yanchor="top"))
-    afficher_graphique(f1, g1, "Thèmes des conversations", "themes")
-    afficher_graphique(f2, g2, "Messages par thématique", "thematiques", "anneau")
+    afficher_themes(messages, debut, fin)
 
 elif page == "Analyse des prompts":
     g1, g2 = st.columns(2)
@@ -832,7 +971,7 @@ with st.sidebar:
     synthese["role"] = synthese["role"].replace({"user":"Utilisateur", "assistant":"Assistant"})
     synthese.columns = ["Date UTC", "Thématique", "Auteur", "Conversations distinctes", "Messages"]
     zone_exports.download_button("Export CSV", data=synthese.to_csv(index=False, sep=";").encode("utf-8-sig"),
-        file_name="AI_Insight_export.csv" if importe else "AI_Insight_demo.csv", mime="text/csv", icon=":material/download:")
+        file_name="AI_Insight_export.csv" if importe else "AI_Insight_demo.csv", mime="text/csv", on_click="ignore", icon=":material/download:")
 
 # DEBUT RAPPORT PDF AI INSIGHT
 def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
@@ -904,8 +1043,6 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
     dates = pd.to_datetime(prompts["create_time"], utc=True, errors="coerce").dropna()
     mensuel = dates.dt.strftime("%Y-%m").value_counts().sort_index()
     roles = messages["role"].value_counts().reindex(["user", "assistant"], fill_value=0)
-    conv_themes = conversations["categorie"].fillna("Autres").value_counts()
-    msg_themes = messages["categorie"].fillna("Autres").value_counts()
     tailles = pd.to_numeric(prompts["nombre_mots"], errors="coerce").dropna()
     tailles = tailles[tailles > 0]
 
@@ -997,36 +1134,45 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
                  "Ces volumes ne mesurent pas la durée d’utilisation.", .17)
         pdf.savefig(fig)
 
-        # PAGE 3 : Analyse thématique
+        # PAGE 3 : tous les thèmes affichés, y compris « Autres ».
         fig = page("03  Analyse thématique", 3)
-        for position, serie, titre, couleur in [
-            ([.36, .51, .58, .23], conv_themes, "Conversations par thématique", violet),
-            ([.36, .245, .58, .20], msg_themes, "Messages par thématique", bleu)
-        ]:
-            ax = axe(fig, position, titre)
-            if serie.empty:
-                sans_donnees(ax)
-            else:
-                valeurs = serie.head(7).sort_values()
-                ax.barh(valeurs.index, valeurs.values, color=couleur, height=.65)
-                ax.set_xlabel("Nombre", fontsize=8)
-        if conv_themes.empty:
-            texte = "Aucune conversation à classer pour cette sélection."
-            reco = "Élargissez les filtres pour analyser les sujets abordés."
+        if messages.empty:
+            note(fig, "Aucune activité", "Aucun message ne correspond aux filtres choisis.", .74)
         else:
-            theme = str(conv_themes.idxmax())
-            texte = (f"La catégorie la plus représentée est « {theme} », avec "
-                     f"{nb(int(conv_themes.max()))} conversations "
-                     f"({decimal(100*conv_themes.max()/conv_themes.sum())} %). "
-                     "Les catégories résultent d’une classification par mots-clés.")
-            if conv_themes.get("Autres", 0) > .3 * conv_themes.sum():
-                reco = "La catégorie « Autres » est importante : affiner les mots-clés de classement "
-                reco += "permettrait de mieux distinguer vos usages."
-            else:
-                reco = "Comparez régulièrement la répartition des thèmes pour observer l’évolution de vos usages."
-        note(fig, "Interprétation", texte, .18)
-        note(fig, "Recommandation", reco, .095)
+            bilan = synthese_themes(messages)
+            fig.text(.07, .769, f"{unite(len(bilan), 'thème')}   •   {unite(n_conv, 'conversation')}   •   {unite(n_msg)}",
+                     fontsize=11, weight="bold", color=violet)
+            ax = axe(fig, [.37, .49, .55, .221], "Part des conversations et des messages")
+            positions = list(range(len(bilan)))
+            for serie, couleur, decalage in [("Conversations", violet, -.18), ("Messages", bleu, .18)]:
+                proportions = 100*bilan[serie]/bilan[serie].sum()
+                rects = ax.barh([i+decalage for i in positions], proportions, height=.32, color=couleur, label=serie)
+                ax.bar_label(rects, labels=[f"{v:.1f} %".replace(".", ",") for v in proportions],
+                             padding=3, fontsize=7, color=fonce)
+            ax.grid(False)
+            ax.set_yticks(positions, bilan.index, fontsize=8)
+            ax.set_xlim(0, max(100*bilan["Conversations"].max()/n_conv,100*bilan["Messages"].max()/n_msg)*1.23)
+            ax.set_ylim(len(bilan)-.5,-.5)
+            ax.set_xticks([])
+            ax.spines[:].set_visible(False)
+            ax.legend(loc="upper center", bbox_to_anchor=(.43,-.02), ncol=2, fontsize=8, frameon=False)
+            tableau_pdf = fig.add_axes([.065, .228, .87, .181])
+            tableau_pdf.axis("off")
+            lignes = [[nom, nb(int(ligne.Conversations)), nb(int(ligne.Messages)),
+                       str(int(ligne.Jours)), decimal(ligne.Moyenne)] for nom, ligne in bilan.iterrows()]
+            grille_pdf = tableau_pdf.table(cellText=lignes, colLabels=["Thème","Conversations","Messages","Jours actifs","Msg / conv."],
+                         colWidths=[.39,.18,.14,.15,.14], bbox=[0,0,1,1], cellLoc="right", colLoc="right")
+            grille_pdf.auto_set_font_size(False)
+            grille_pdf.set_fontsize(8)
+            for (i,j), cell in grille_pdf.get_celld().items():
+                cell.set_edgecolor("white")
+                cell.set_facecolor(fonce if i==0 else ("#EEF2FC" if i%2 else "#F7F9FD"))
+                cell.set_text_props(color="white" if i==0 else fonce, ha="left" if j==0 else "right")
+                cell.PAD = .045
+            note(fig, "Lecture des résultats", commentaire_theme(bilan) +
+                 " Le classement repose sur les mots-clés des titres. Les conversations sans correspondance sont classées dans « Autres ».", .19)
         pdf.savefig(fig)
+
 
         # PAGE 4 : Analyse des prompts
         fig = page("04  Analyse des prompts", 4)
@@ -1076,6 +1222,7 @@ with zone_exports:
                 file_name="AI_Insight_Rapport.pdf",
                 mime="application/pdf",
                 key="telecharger_rapport_pdf",
+                on_click="ignore",
                 icon=":material/download:",
                 width="stretch"
             )
