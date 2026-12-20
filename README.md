@@ -1,26 +1,28 @@
 # AI Insight
-Projet étudiant de Programmation 1 à l’Université de Strasbourg. Ce tableau de bord analyse les usages de l’IA à partir de 240 conversations fictives générées en Python. La démo ne contient aucun export personnel.
+Projet étudiant de Programmation 1 à l’Université de Strasbourg. Ce tableau de bord analyse les usages de l’IA uniquement à partir des fichiers importés dans la session. Au démarrage, aucune conversation ni statistique n’est affichée.
 
 ## Actualisation automatique
-Les changements de période, thème, auteur et mode de graphique se répercutent dès la sélection. Si les dates se croisent, la seconde borne rejoint celle que vous venez de choisir. Les filtres des analyses restent indépendants de la recherche d’un fil entier. Un import valide actualise les cinq vues et réinitialise les filtres. En cas d’erreur, la dernière source valide reste affichée avec un avertissement.
+Les changements de période, thème, auteur et mode de graphique se répercutent dès la sélection. Si les dates se croisent, la seconde borne rejoint celle que vous venez de choisir. Les filtres des analyses restent indépendants de la recherche d’un fil entier. Un import valide actualise les cinq vues et réinitialise les filtres. Si la lecture du nouvel export échoue, l’écran d’import réapparaît sans les résultats précédents.
 
 Dans **Mes conversations**, la recherche par titre se met à jour après une pause de 300 ms. Une conversation personnelle doit être choisie avant que son texte apparaisse. Si elle reste dans les résultats après un changement, la sélection est conservée. Le rapport statistique et le CSV suivent les filtres actifs. Un seul clic sur **Télécharger le rapport PDF** génère et télécharge la sélection en cours.
 
 ## Analyser un export ChatGPT
-Dans la barre latérale, ouvrir **Importer un export ChatGPT**. Choisir le ZIP ou sélectionner ensemble les JSON de conversations. L’analyse se lance automatiquement dès la fin du transfert. Les données remplacent la démo pour la session en cours. Les filtres, graphiques et téléchargements suivent la source active. **Effacer et revenir à la démo** retire les résultats importés de la session.
+Sur l’écran d’accueil, choisir le ZIP ou sélectionner ensemble les JSON de conversations. L’analyse démarre à la fin du transfert. Le nombre de fichiers et de conversations de l’export actif figure dans la barre latérale.
 
-Dès la sélection, Streamlit reçoit les fichiers sur son serveur. Préférer des JSON anonymisés au ZIP complet, qui peut aussi contenir des pièces jointes. Le code ne sauvegarde aucun fichier importé sur disque ou dans GitHub. Seules les données fictives utilisent le cache partagé. Les mots fréquents peuvent révéler des informations privées à l’écran. Pour des données sensibles, exécuter le projet sur son ordinateur.
+Pour actualiser les données, ouvrir **Remplacer l’export** puis choisir un nouvel export complet. Cette action remplace le lot précédent dès que la sélection est transmise à l’application. **Effacer les données** ramène à l’écran d’accueil et retire les analyses, recherches et téléchargements de la session. Les fichiers d’origine et les PDF déjà téléchargés restent sur votre appareil. L’application ne se synchronise pas avec votre compte ChatGPT.
+
+Dès la sélection, Streamlit reçoit les fichiers sur son serveur. Préférer des JSON anonymisés au ZIP complet, qui peut aussi contenir des pièces jointes. Le code ne sauvegarde aucun fichier importé sur disque ou dans GitHub. Les conversations ne sont jamais mises dans le cache partagé. Les mots fréquents peuvent révéler des informations privées à l’écran. Pour des données sensibles, exécuter le projet sur son ordinateur.
 
 L’application lit les listes JSON ChatGPT comportant un identifiant et un champ `mapping`. Elle compte les messages utilisateur et assistant datés, toutes branches incluses, en dédupliquant les identifiants. Les éléments sans date exploitable sont ignorés. Dans le ZIP, seuls `conversations.json` et les fichiers de conversations numérotés sont analysés. Les limites sont de 200 Mo envoyés, 50 fichiers JSON, 300 Mo de JSON décompressés, 30 000 conversations et 150 000 messages avant déduplication. Les très longues conversations et les textes dépassant 25 millions de caractères au total peuvent nécessiter un traitement local par lots.
 
 ## Mes conversations
-Un export ou la démo peut être exploré par date de création ou d’activité et par mot du titre, sans distinction de casse ou d’accents. Laisser la date vide pour afficher tous les jours. Le fuseau Europe/Paris est proposé par défaut, avec l’option UTC. Les quatre vues statistiques restent en UTC. Les filtres des statistiques ne coupent pas la conversation.
+Un export peut être exploré par date de création ou d’activité et par mot du titre, sans distinction de casse ou d’accents. Laisser la date vide pour afficher tous les jours. Le fuseau Europe/Paris est proposé par défaut, avec l’option UTC. Les quatre vues statistiques restent en UTC. Les filtres des statistiques ne coupent pas la conversation.
 
 Choisir un résultat pour prévisualiser le fil, puis **Télécharger en PDF**. L’aperçu présente 20 messages par page. Le PDF individuel reprend le titre, les dates, les questions et les réponses textuelles sur l’ensemble de la discussion. Il est distinct du rapport statistique. Les messages techniques, les pièces jointes et les anciennes variantes hors branche active ne sont pas reproduits. En l’absence de branche active identifiable, les messages visibles sont triés chronologiquement et peuvent inclure des variantes. Le texte est rendu sans exécuter le HTML, le code ni les liens. Les caractères absents de la police PDF sont signalés par leur code Unicode.
 
-Les titres et textes sont transmis au serveur Streamlit et utilisés en mémoire dans la session. Choisir une conversation prépare un fichier personnel qui peut contenir des informations sensibles. Ne pas partager le lien de téléchargement ni le PDF sans en vérifier le contenu. Préférer un lancement local pour les échanges confidentiels. Pour changer de source, utiliser **Effacer et revenir à la démo**. Le texte de la session est limité à 80 Mio de caractères pour les fils. Le PDF individuel est limité à 2 millions de caractères, 6 000 messages et 800 pages.
+Les titres et textes sont transmis au serveur Streamlit et utilisés en mémoire dans la session. Choisir une conversation prépare un fichier personnel qui peut contenir des informations sensibles. Ne pas partager le lien de téléchargement ni le PDF sans en vérifier le contenu. Préférer un lancement local pour les échanges confidentiels. Le texte de la session est limité à 80 Mio de caractères pour les fils. Le PDF individuel est limité à 2 millions de caractères, 6 000 messages et 800 pages.
 
-## Lancer la démonstration
+## Lancer l’application en local
 Avec Python 3.12, depuis le dossier contenant le fichier app.py, exécuter les deux commandes suivantes.
 ```bash
 python -m pip install -r requirements.txt
