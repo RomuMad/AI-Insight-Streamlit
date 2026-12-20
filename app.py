@@ -96,7 +96,7 @@ def exemple():
 
 @st.cache_data(show_spinner=False)
 def donnees_demo():
-    # Version 1.5 avec les conversations de démonstration.
+    # Version 1.6 avec les conversations de démonstration.
     return preparer_donnees(exemple())
 
 
@@ -518,13 +518,15 @@ PAGES = {
 if "page" not in st.session_state or st.session_state.page not in PAGES:
     st.session_state.page = "Vue d’ensemble"
 
+def ouvrir_page(nom):
+    st.session_state.page = nom
+
+
 with st.sidebar:
-    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.5</div>')
+    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.6</div>')
     for i, (nom, icone) in enumerate(PAGES.items()):
-        if st.button(nom, icon=icone, key=f"nav_{i}",
-                     type="primary" if st.session_state.page == nom else "secondary", width="stretch"):
-            st.session_state.page = nom
-            st.rerun()
+        st.button(nom, icon=icone, key=f"nav_{i}", on_click=ouvrir_page, args=(nom,),
+                  type="primary" if st.session_state.page == nom else "secondary", width="stretch")
     st.divider()
 
 page = st.session_state.page
@@ -558,34 +560,51 @@ def reinitialiser_filtres():
 def changer_source(donnees=None):
     reinitialiser_filtres()
     st.session_state.pop("analyse_importee", None)
+    st.session_state.pop("erreur_import", None)
+    st.session_state.pop("conversation_active", None)
     if donnees is not None:
         st.session_state.analyse_importee = donnees
     # Remplacer le sélecteur pour vider la liste de fichiers de la session.
     st.session_state.numero_import = st.session_state.get("numero_import", 0) + 1
 
 
+def traiter_import():
+    """Un seul traitement par changement, et bascule uniquement si tout le lot est valide."""
+    cle = f"fichiers_{st.session_state.get('numero_import', 0)}"
+    fichiers = st.session_state.get(cle, [])
+    st.session_state.pop("erreur_import", None)
+    if not fichiers:
+        return
+    try:
+        donnees = preparer_donnees(lire_export(fichiers))
+    except ErreurImport as erreur:
+        st.session_state.erreur_import = str(erreur)
+    except (ValueError, TypeError, RecursionError, RuntimeError, EOFError, OSError,
+            zipfile.BadZipFile, zlib.error, OverflowError, NotImplementedError):
+        st.session_state.erreur_import = "Lecture impossible. Vérifiez le format des fichiers JSON ou ZIP."
+    else:
+        changer_source(donnees)
+        return
+    # Vider le sélecteur après un échec, sans effacer l'analyse précédente.
+    st.session_state.numero_import = st.session_state.get("numero_import", 0) + 1
+
+
 importe = "analyse_importee" in st.session_state
 with st.sidebar:
-    st.caption("Export importé · Session en cours" if importe else "Démonstration · Données fictives")
+    if importe:
+        nombre_importe = len(st.session_state.analyse_importee[0])
+        st.caption(f"Export actif · {nombre_fr(nombre_importe)} conversation{'s' if nombre_importe != 1 else ''}")
+    else:
+        st.caption("Démonstration · Données fictives")
+    if st.session_state.get("erreur_import"):
+        st.error(st.session_state.erreur_import + " La source précédente reste affichée.")
     with st.expander("Importer un export ChatGPT", icon=":material/upload_file:"):
-        st.caption("Les fichiers sont envoyés au serveur Streamlit dès la sélection. Les titres et les textes des échanges sont chargés en mémoire pour la recherche et le PDF. Privilégie des JSON anonymisés. Un ZIP peut contenir d’autres informations privées.")
-        fichiers = st.file_uploader(
+        st.caption("Les fichiers sont envoyés au serveur Streamlit et analysés dès la sélection. Les échanges sont chargés en mémoire pour la recherche et le PDF. Privilégiez les JSON anonymisés.")
+        st.file_uploader(
             "Un ZIP ou plusieurs JSON", type=["json", "zip"], accept_multiple_files=True,
-            key=f"fichiers_{st.session_state.get('numero_import', 0)}"
+            key=f"fichiers_{st.session_state.get('numero_import', 0)}", on_change=traiter_import
         )
-        st.caption("Sélectionne ensemble les parties conversations-000.json, conversations-001.json, etc. Limite totale de 200 Mo.")
-        if st.button("Analyser l’export", key="analyser", disabled=not fichiers, width="stretch"):
-            try:
-                with st.spinner("Lecture des conversations…"):
-                    nouvelles_donnees = preparer_donnees(lire_export(fichiers))
-            except ErreurImport as erreur:
-                st.error(str(erreur))
-            except (ValueError, TypeError, RecursionError, RuntimeError, EOFError, OSError,
-                    zipfile.BadZipFile, zlib.error, OverflowError, NotImplementedError):
-                st.error("Lecture impossible. Vérifie le format et l’intégrité des fichiers JSON ou ZIP.")
-            else:
-                changer_source(nouvelles_donnees)
-                st.rerun()
+        st.caption("Sélectionnez toutes les parties JSON en une fois. Chaque nouvel import valide remplace le précédent. Limite totale de 200 Mo.")
     if importe:
         st.button("Effacer et revenir à la démo", key="effacer", on_click=changer_source,
                   icon=":material/delete:", width="stretch")
@@ -770,15 +789,17 @@ def mes_conversations(conversations, demo):
         jour = a.date_input("Date de l’échange", value=None, format="DD/MM/YYYY",
                            key=prefixe+"_jour", min_value=pd.Timestamp("1970-01-01").date(),
                            max_value=pd.Timestamp("2100-01-01").date())
-        recherche = b.text_input("Mot du titre", placeholder="Ex. Python, entretien…", key=prefixe+"_mot",max_chars=120)
+        recherche = b.text_input("Mot du titre", placeholder="Ex. Python, entretien…", key=prefixe+"_mot", max_chars=120, type="search", live="300ms")
         fuseau = c.selectbox("Fuseau horaire", ["Europe/Paris","UTC"], key=prefixe+"_zone")
         def effacer_recherche():
             st.session_state.recherche_version = version + 1
+            st.session_state.pop("conversation_active", None)
         st.caption("Sans date, tous les jours sont inclus. Une date retrouve les fils créés ou actifs ce jour-là.")
         resultats = retrouver_fils(conversations, jour, recherche, fuseau)
         if jour or recherche:
             st.button("Effacer la recherche", icon=":material/restart_alt:", key=prefixe+"_reset",on_click=effacer_recherche)
         if not resultats:
+            st.session_state.pop("conversation_active", None)
             st.info("Aucune conversation ne correspond. Essayez une autre date ou retirez le mot du titre.")
             return
         recherche_id = sha256(str((prefixe,jour,recherche,fuseau)).encode()).hexdigest()[:16]
@@ -787,12 +808,18 @@ def mes_conversations(conversations, demo):
                 return ""
             date, ligne = resultats[i]
             return f"{date_affichee(date or None, fuseau)}  ·  {ligne.titre[:105]}  ·  {unite(len(ligne.fil))}  ·  n° {i+1}"
+        # Préserver le même fil si une nouvelle recherche le contient encore.
+        fil_actif = st.session_state.get("conversation_active")
+        position = next((i for i, (_, ligne) in enumerate(resultats)
+                         if ligne.conversation_id == fil_actif), 0 if demo else None)
         choix = st.selectbox(unite(len(resultats),"conversation")+" trouvée"+("s" if len(resultats)>1 else ""),
-                             range(len(resultats)), index=0 if demo else None, format_func=libelle,
+                             range(len(resultats)), index=position, format_func=libelle,
                              placeholder="Choisir une conversation à prévisualiser", key="fil_"+recherche_id)
     if choix is None:
+        st.session_state.pop("conversation_active", None)
         return
     _, ligne = resultats[choix]
+    st.session_state.conversation_active = ligne.conversation_id
     fil = ligne.fil
     ident = f"{recherche_id}_{choix}"
     with st.container(key="chart_apercu_fil", border=True):
@@ -834,7 +861,7 @@ if page == "Mes conversations":
         st.info("Pour inclure les réponses dans les PDF, réimportez votre export avec cette version.")
         st.stop()
     # Conserver les filtres des analyses pendant la consultation du fil.
-    for nom in ("periode", "themes", "auteurs"):
+    for nom in ("debut", "fin", "themes", "auteurs"):
         cle = f"{nom}_{st.session_state.get('revision_filtres',0)}"
         if cle in st.session_state:
             st.session_state[cle] = st.session_state[cle]
@@ -848,11 +875,24 @@ date_min = df_messages["create_time"].min().date()
 date_max = df_messages["create_time"].max().date()
 categories_disponibles = sorted(df_messages["categorie"].unique())
 revision = st.session_state.get("revision_filtres", 0)
+cle_debut, cle_fin = f"debut_{revision}", f"fin_{revision}"
+
+
+def ajuster_dates(modifiee, autre):
+    # Garder un intervalle valide, y compris si l’on change d’année.
+    if st.session_state[cle_debut] > st.session_state[cle_fin]:
+        st.session_state[autre] = st.session_state[modifiee]
+
+
 with st.sidebar:
     st.divider()
     st.html(f'<div class="sidebar-section">{image_icone("filtres", taille=19)} Filtres</div>')
-    periode = st.date_input("Période", (date_min, date_max), min_value=date_min, max_value=date_max,
-                           format="DD/MM/YYYY", key=f"periode_{revision}")
+    debut = st.date_input("Du", date_min, min_value=date_min, max_value=date_max,
+                          format="DD/MM/YYYY", key=cle_debut, required=True,
+                          on_change=ajuster_dates, args=(cle_debut, cle_fin))
+    fin = st.date_input("Au", date_max, min_value=date_min, max_value=date_max,
+                        format="DD/MM/YYYY", key=cle_fin, required=True,
+                        on_change=ajuster_dates, args=(cle_fin, cle_debut))
     themes_selectionnes = st.multiselect("Thématiques", categories_disponibles,
                                         placeholder="Toutes les thématiques", key=f"themes_{revision}")
     auteur = st.selectbox("Auteurs", ["Tous", "Utilisateur", "Assistant"], key=f"auteurs_{revision}")
@@ -860,13 +900,7 @@ with st.sidebar:
               width="stretch")
     zone_exports = st.sidebar.expander("Exporter les résultats", expanded=False)
 
-if not isinstance(periode, (tuple, list)) or len(periode) != 2:
-    st.info("Sélectionnez une date de début et une date de fin.")
-    st.stop()
-
-debut, fin = periode
-messages = df_messages[(df_messages["create_time"].dt.date >= debut) &
-                       (df_messages["create_time"].dt.date <= fin)]
+messages = df_messages[df_messages["date"].between(debut, fin)]
 if themes_selectionnes:
     messages = messages[messages["categorie"].isin(themes_selectionnes)]
 if auteur != "Tous":
@@ -1056,7 +1090,7 @@ def afficher_temps(messages, debut, fin, auteur):
         defaut = "Jour" if len(quotidien) <= 45 else ("Semaine" if len(quotidien) <= 550 else "Mois")
         cle_pas = f"pas_temps_{st.session_state.get('revision_temps', 0)}"
         pas = choix.segmented_control("Regrouper par", ["Jour", "Semaine", "Mois"],
-                                     default=defaut, key=cle_pas, label_visibility="collapsed",
+                                     default=defaut, key=cle_pas, required=True, label_visibility="collapsed",
                                      width="stretch")
         if pas is None:
             st.session_state.revision_temps = st.session_state.get("revision_temps", 0) + 1
@@ -1194,7 +1228,7 @@ def afficher_themes(messages, debut, fin):
         titre, choix = st.columns([1.2, 1], vertical_alignment="center")
         titre.html(f'<div class="chart-heading">{image_icone("anneau", VIOLET)}Répartition par thème</div>')
         mesure = choix.segmented_control("Mesure des graphiques", ["Conversations", "Messages"],
-                                        default="Conversations", key=f"mesure_theme_{revision}_{st.session_state.get('mode_theme',0)}",
+                                        default="Conversations", required=True, key=f"mesure_theme_{revision}_{st.session_state.get('mode_theme',0)}",
                                         label_visibility="collapsed", width="stretch")
         if mesure is None:
             st.session_state.mode_theme = st.session_state.get("mode_theme", 0) + 1
@@ -1322,13 +1356,11 @@ def afficher_prompts(prompts, debut, fin, auteur):
     if ignores:
         st.caption(f"Messages utilisateur sans mot exploitable exclus du calcul · {nombre_fr(ignores)}")
 
-    import inspect
-    options = {"required": True} if "required" in inspect.signature(st.segmented_control).parameters else {}
     gauche, droite = st.columns(2, gap="medium")
     with gauche.container(key="chart_distribution_prompts", border=True):
         st.html(f'<div class="chart-heading">{image_icone("barres", VIOLET)}Longueur des prompts</div>')
         mode = st.segmented_control("Unité de la distribution", ["Nombre", "Pourcentage"],
-            default="Nombre", label_visibility="collapsed", width="stretch", key=f"hist_{revision}", **options)
+            default="Nombre", label_visibility="collapsed", width="stretch", key=f"hist_{revision}", required=True)
         mode = mode or "Nombre"
         effectifs = distribution_prompts(tailles)
         valeurs = effectifs if mode == "Nombre" else 100 * effectifs / len(tailles)
@@ -1355,7 +1387,7 @@ def afficher_prompts(prompts, debut, fin, auteur):
         else:
             unite_mots = st.segmented_control("Compter les mots par", ["Occurrences", "Prompts"],
                 default="Occurrences", label_visibility="collapsed", width="stretch",
-                key=f"mots_{revision}", **options)
+                key=f"mots_{revision}", required=True)
             unite_mots = unite_mots or "Occurrences"
             top = mots_frequents(textes["texte"], unite_mots)
             if not top:
@@ -1427,6 +1459,9 @@ elif page == "Analyse thématique":
 elif page == "Analyse des prompts":
     afficher_prompts(prompts, debut, fin, auteur)
 
+from hashlib import sha256
+cle_export = sha256(repr((revision, st.session_state.get("numero_import",0), debut, fin,
+                          tuple(sorted(themes_selectionnes)), auteur)).encode()).hexdigest()[:16]
 with st.sidebar:
     st.divider()
     synthese = messages.groupby(["date", "categorie", "role"]).agg(
@@ -1434,11 +1469,11 @@ with st.sidebar:
     ).reset_index()
     synthese["role"] = synthese["role"].replace({"user":"Utilisateur", "assistant":"Assistant"})
     synthese.columns = ["Date UTC", "Thématique", "Auteur", "Conversations distinctes", "Messages"]
-    zone_exports.download_button("Export CSV", data=synthese.to_csv(index=False, sep=";").encode("utf-8-sig"),
+    zone_exports.download_button("Export CSV", key="csv_"+cle_export, data=synthese.to_csv(index=False, sep=";").encode("utf-8-sig"),
         file_name="AI_Insight_export.csv" if importe else "AI_Insight_demo.csv", mime="text/csv", on_click="ignore", icon=":material/download:")
 
 # DEBUT RAPPORT PDF AI INSIGHT
-def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
+def generer_rapport_pdf(conversations, messages, prompts, debut, fin, importe=False):
     """Génère un rapport PDF à partir de la sélection courante."""
     from io import BytesIO
     from textwrap import fill
@@ -1674,31 +1709,33 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
     return memoire.getvalue()
 
 
-# Export PDF dans le menu commun
-with zone_exports:
-    if st.button("Préparer le rapport PDF", key="prepare_rapport_pdf",
-                 icon=":material/picture_as_pdf:", width="stretch"):
-        try:
-            with st.spinner("Génération du rapport…"):
-                rapport_pdf = generer_rapport_pdf(
-                    conversations, messages, prompts, debut, fin
-                )
+# À chaque changement, le lien correspond à la sélection affichée. La génération
+# elle-même s'exécute au téléchargement pour ne pas bloquer les autres interactions.
+@st.cache_resource
+def verrou_rapport():
+    from threading import Lock
+    return Lock()
 
-            st.download_button(
-                "Télécharger le rapport PDF",
-                data=rapport_pdf,
-                file_name="AI_Insight_Rapport.pdf",
-                mime="application/pdf",
-                key="telecharger_rapport_pdf",
-                on_click="ignore",
-                icon=":material/download:",
-                width="stretch"
-            )
-        except ModuleNotFoundError as erreur:
-            if erreur.name == "matplotlib":
-                st.error("Le module Matplotlib est nécessaire pour le rapport PDF.")
-            else:
-                raise
+
+def preparer_telechargement(conversations, messages, debut, fin, mode_import):
+    verrou = verrou_rapport()
+    # Seules les colonnes statistiques sont nécessaires au rapport.
+    conv = conversations[["conversation_id", "categorie"]].copy()
+    donnees = messages.drop(columns=["texte"]).copy()
+    demandes = donnees[donnees["role"] == "user"]
+
+    def produire():
+        with verrou:
+            return generer_rapport_pdf(conv, donnees, demandes, debut, fin, mode_import)
+    return produire
+
+
+zone_exports.download_button(
+    "Télécharger le rapport PDF",
+    data=preparer_telechargement(conversations, messages, debut, fin, importe),
+    file_name="AI_Insight_Rapport.pdf", mime="application/pdf",
+    key="rapport_"+cle_export, on_click="ignore", icon=":material/picture_as_pdf:", width="stretch"
+)
 # FIN RAPPORT PDF AI INSIGHT
 
 st.sidebar.caption("Projet étudiant · Université de Strasbourg")

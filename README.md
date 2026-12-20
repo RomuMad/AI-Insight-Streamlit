@@ -1,8 +1,13 @@
 # AI Insight
 Projet étudiant de Programmation 1 à l’Université de Strasbourg. Ce tableau de bord analyse les usages de l’IA à partir de 240 conversations fictives générées en Python. La démo ne contient aucun export personnel.
 
+## Actualisation automatique
+Les changements de période, thème, auteur et mode de graphique se répercutent dès la sélection. Si les dates se croisent, la seconde borne rejoint celle que vous venez de choisir. Les filtres des analyses restent indépendants de la recherche d’un fil entier. Un import valide actualise les cinq vues et réinitialise les filtres. En cas d’erreur, la dernière source valide reste affichée avec un avertissement.
+
+Dans **Mes conversations**, la recherche par titre se met à jour après une pause de 300 ms. Une conversation personnelle doit être choisie avant que son texte apparaisse. Si elle reste dans les résultats après un changement, la sélection est conservée. Le rapport statistique et le CSV suivent les filtres actifs. Un seul clic sur **Télécharger le rapport PDF** génère et télécharge la sélection en cours.
+
 ## Analyser un export ChatGPT
-Dans la barre latérale, ouvrir **Importer un export ChatGPT**. Choisir le ZIP ou sélectionner ensemble les JSON de conversations, puis cliquer sur **Analyser l’export**. Les données remplacent la démo pour la session en cours. Les filtres, graphiques et téléchargements suivent la source active. **Effacer et revenir à la démo** retire les résultats importés de la session.
+Dans la barre latérale, ouvrir **Importer un export ChatGPT**. Choisir le ZIP ou sélectionner ensemble les JSON de conversations. L’analyse se lance automatiquement dès la fin du transfert. Les données remplacent la démo pour la session en cours. Les filtres, graphiques et téléchargements suivent la source active. **Effacer et revenir à la démo** retire les résultats importés de la session.
 
 Dès la sélection, Streamlit reçoit les fichiers sur son serveur. Préférer des JSON anonymisés au ZIP complet, qui peut aussi contenir des pièces jointes. Le code ne sauvegarde aucun fichier importé sur disque ou dans GitHub. Seules les données fictives utilisent le cache partagé. Les mots fréquents peuvent révéler des informations privées à l’écran. Pour des données sensibles, exécuter le projet sur son ordinateur.
 
