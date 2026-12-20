@@ -96,6 +96,7 @@ def exemple():
 
 @st.cache_data(show_spinner=False)
 def donnees_demo():
+    # Version 1.4 du comptage des mots.
     return preparer_donnees(exemple())
 
 
@@ -229,7 +230,9 @@ def preparer_donnees(conversations_importees):
     df_msg["create_time"] = pd.to_datetime(df_msg["create_time"], unit="s", utc=True)
     df_msg["date"] = df_msg["create_time"].dt.date
     df_msg["heure"] = df_msg["create_time"].dt.hour
-    df_msg["nombre_mots"] = df_msg["texte"].map(lambda texte: len(texte.split()))
+    # Les signes de ponctuation isolés ne comptent pas comme des mots.
+    motif = re.compile(r"[^\W_]+(?:[’'-][^\W_]+)*")
+    df_msg["nombre_mots"] = df_msg["texte"].map(lambda texte: sum(1 for _ in motif.finditer(texte)))
     df_msg["categorie"] = df_msg["conversation_id"].map(themes)
     df_conv = df_msg[["conversation_id", "categorie"]].drop_duplicates()
     return df_conv, df_msg
@@ -348,6 +351,8 @@ st.html('''
 .th-legende {display:flex;gap:8px 18px;font-size:12px;color:#c5d2e8;flex-wrap:wrap;}
 .th-bilan {display:flex;align-items:center;gap:9px;border-top:1px solid #354560;padding:12px 0 0;color:#d4def2;font-size:13px;line-height:1.5;}
 .th-bilan img {flex:none;}
+.st-key-chart_distribution_prompts [role="radio"][aria-checked="true"] p,
+.st-key-chart_vocabulaire [role="radio"][aria-checked="true"] p,
 .st-key-chart_theme_parts [role="radio"][aria-checked="true"] p {color:#ebdfff !important;}
 @media (max-width:620px){.th-ligne {font-size:12px;gap:5px 7px;}.th-liste {padding:0;}}
 
@@ -433,7 +438,7 @@ if "page" not in st.session_state or st.session_state.page not in PAGES:
     st.session_state.page = "Vue d’ensemble"
 
 with st.sidebar:
-    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.3</div>')
+    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.4</div>')
     for i, (nom, icone) in enumerate(PAGES.items()):
         if st.button(nom, icon=icone, key=f"nav_{i}",
                      type="primary" if st.session_state.page == nom else "secondary", width="stretch"):
@@ -924,6 +929,161 @@ def afficher_themes(messages, debut, fin):
         st.caption("Le premier mot-clé trouvé dans le titre détermine le thème selon l’ordre des catégories. « Autres » regroupe les titres sans correspondance. Ce classement est approximatif.")
 
 
+# Analyse des prompts. Le texte des réponses n'entre jamais dans ces statistiques.
+def distribution_prompts(tailles):
+    bornes = [0, 5, 10, 15, 25, 50, 100, float("inf")]
+    noms = ["1–5", "6–10", "11–15", "16–25", "26–50", "51–100", "101+"]
+    classes = pd.cut(tailles, bins=bornes, labels=noms)
+    return classes.value_counts(sort=False)
+
+
+def mots_frequents(textes, mesure):
+    from collections import Counter
+    import unicodedata
+    exclus = set(("les des une dans pour avec est que qui sur pas plus mon mes son ses vous nous moi toi "
+                  "cette cela mais donc tout comme être the and for you with this that are from have not "
+                  "can your par sont votre ces aux peut fait non elle lui ils elles leur leurs aussi autre "
+                  "quel quelle quels quelles comment pourquoi quand entre chaque peux veut veux faire "
+                  "sans sous chez dont ici tous deux très bien dans aussi alors faut autre ainsi car "
+                  "how what why when where there please may could would should about into was has").split())
+    compteur = Counter()
+    for texte in textes:
+        normalise = unicodedata.normalize("NFC", texte).casefold()
+        termes = (m.group() for m in re.finditer(r"[^\W\d_]+", normalise))
+        utiles = (mot for mot in termes if (3 <= len(mot) <= 45 or mot in {"ia","ai"}) and mot not in exclus)
+        compteur.update(set(utiles) if mesure == "Prompts" else utiles)
+    return sorted(compteur.items(), key=lambda paire: (-paire[1], paire[0]))[:15]
+
+
+def tendance_prompts(textuels, debut, fin):
+    jours = (fin-debut).days + 1
+    freq, periode = ("D", "jour") if jours <= 45 else (("M", "mois") if jours <= 1096 else ("Y", "an"))
+    index = textuels["create_time"].dt.tz_localize(None).dt.to_period(freq)
+    calendrier = pd.period_range(debut, fin, freq=freq)
+    suivi = textuels.groupby(index)["nombre_mots"].agg(["mean", "median", "size"]).reindex(calendrier)
+    if freq == "D":
+        noms = [d.strftime("%d/%m") for d in calendrier]
+    elif freq == "M":
+        noms = [f"{MOIS[d.month-1]} {d.year}" for d in calendrier]
+    else:
+        noms = [str(d.year) for d in calendrier]
+    return suivi, noms, periode
+
+
+def bilan_prompts(tailles):
+    dix = int((tailles <= 10).sum())
+    if len(tailles) == 1:
+        return f"Le seul prompt textuel de la sélection contient {unite(tailles.iloc[0], 'mot')}."
+    return (f"{pourcentage(dix, len(tailles))} des prompts comptent 10 mots ou moins. "
+            f"Le plus long contient {unite(tailles.max(), 'mot')}.")
+
+
+def afficher_prompts(prompts, debut, fin, auteur):
+    if auteur == "Assistant":
+        st.info("Les prompts sont les messages de l’utilisateur. Choisissez « Utilisateur » ou « Tous » dans le filtre Auteurs.")
+        return
+    textes = prompts[prompts["nombre_mots"] > 0]
+    tailles = textes["nombre_mots"]
+    if textes.empty:
+        st.info("Aucun prompt contenant des mots dans la sélection. Essayez une autre période ou un autre thème.")
+        return
+    moyenne = f"{tailles.mean():,.1f}".replace(",", " ").replace(".", ",")
+    mediane = f"{tailles.median():,.1f}".replace(",", " ").replace(".", ",").removesuffix(",0")
+    stats = [
+        ("Prompts textuels", nombre_fr(len(tailles)), unite(textes["conversation_id"].nunique(),"conversation"), "conversations", VIOLET),
+        ("Mots au total", nombre_fr(int(tailles.sum())), "Messages utilisateur", "messages", CYAN),
+        ("Longueur moyenne", moyenne, "Mots par prompt", "moyenne", BLEU),
+        ("Longueur médiane", mediane, "Mots par prompt", "barres", "#5EE2BC")
+    ]
+    afficher_cartes_analyse(stats)
+    ignores = len(prompts)-len(textes)
+    if ignores:
+        st.caption(f"Messages utilisateur sans mot exploitable exclus du calcul · {nombre_fr(ignores)}")
+
+    import inspect
+    options = {"required": True} if "required" in inspect.signature(st.segmented_control).parameters else {}
+    gauche, droite = st.columns(2, gap="medium")
+    with gauche.container(key="chart_distribution_prompts", border=True):
+        st.html(f'<div class="chart-heading">{image_icone("barres", VIOLET)}Longueur des prompts</div>')
+        mode = st.segmented_control("Unité de la distribution", ["Nombre", "Pourcentage"],
+            default="Nombre", label_visibility="collapsed", width="stretch", key=f"hist_{revision}", **options)
+        mode = mode or "Nombre"
+        effectifs = distribution_prompts(tailles)
+        valeurs = effectifs if mode == "Nombre" else 100 * effectifs / len(tailles)
+        info = [f"{unite(n,'prompt')} · {pourcentage(n,len(tailles))}" for n in effectifs]
+        legende = [nombre_fr(n) if mode=="Nombre" else pourcentage(n,len(tailles)) for n in effectifs]
+        fig = go.Figure(go.Bar(x=effectifs.index.tolist(), y=valeurs.tolist(),
+            marker_color=[CYAN if n==effectifs.max() else "#9F80F7" for n in effectifs],
+            customdata=info, hovertemplate="<b>%{x} mots</b><br>%{customdata}<extra></extra>",
+            text=[t if n else "" for n,t in zip(effectifs,legende)], textposition="outside",
+            textfont=dict(size=11, color="#E5ECFA"), cliponaxis=False))
+        fig.update_layout(bargap=.28)
+        fig.update_xaxes(type="category", title="Mots par prompt", tickfont_size=11)
+        fig.update_yaxes(range=[0, float(valeurs.max())*1.22], nticks=5, ticksuffix=" %" if mode!="Nombre" else "",
+                         dtick=1 if mode=="Nombre" and valeurs.max()<5 else None)
+        tracer_analyse(fig, "tailles_prompts", 342)
+        st.html(f'<div class="th-bilan">{image_icone("ampoule",CYAN,18)}<div>{bilan_prompts(tailles)}</div></div>')
+
+    with droite.container(key="chart_vocabulaire", border=True):
+        st.html(f'<div class="chart-heading">{image_icone("filtres",CYAN)}Mots les plus fréquents</div>')
+        visible = not importe or st.toggle("Afficher les mots de mon export", value=False,
+                                            key=f"lexique_{revision}")
+        if not visible:
+            st.caption("Certains mots peuvent révéler des noms ou des sujets privés. Activez ce classement uniquement si vous souhaitez afficher ces mots à l’écran.")
+        else:
+            unite_mots = st.segmented_control("Compter les mots par", ["Occurrences", "Prompts"],
+                default="Occurrences", label_visibility="collapsed", width="stretch",
+                key=f"mots_{revision}", **options)
+            unite_mots = unite_mots or "Occurrences"
+            top = mots_frequents(textes["texte"], unite_mots)
+            if not top:
+                st.info("Aucun mot à classer après exclusion des mots courants.")
+            else:
+                mots, nombres = zip(*top)
+                fig = go.Figure(go.Bar(y=list(range(len(top))), x=list(nombres), orientation="h",
+                    marker_color=[CYAN]+["#7196F8"]*(len(top)-1), customdata=list(mots),
+                    text=[nombre_fr(n) for n in nombres], textposition="outside",
+                    textfont=dict(color="#EEF3FF",size=11), cliponaxis=False,
+                    hovertemplate="<b>%{customdata}</b><br>"+unite_mots+" · %{x:,d}<extra></extra>"))
+                fig.update_layout(bargap=.32 if len(top)>=5 else .65)
+                fig.update_yaxes(tickvals=list(range(len(top))), autorange="reversed", showgrid=False,
+                                ticktext=[mot if len(mot)<=17 else mot[:16]+"…" for mot in mots])
+                fig.update_xaxes(range=[0,max(nombres)*1.28], showticklabels=False)
+                tracer_analyse(fig, "classement_mots", 342)
+                explication = ("Chaque répétition est comptée." if unite_mots=="Occurrences"
+                               else "Un mot est compté une seule fois par prompt.")
+                st.html(f'<div class="th-bilan">{image_icone("ampoule", CYAN,18)}<div>{explication} Jusqu’à 15 mots, hors mots courants.</div></div>')
+
+    suivi, noms, periode = tendance_prompts(textes, debut, fin)
+    with st.container(key="chart_courbe_prompts", border=True):
+        st.html(f'<div class="tempo-head"><div class="chart-heading">{image_icone("pic", VIOLET)}'
+                f'Longueur par {periode}</div><div class="th-legende">'
+                f'<span><i style="background:{VIOLET}"></i>Moyenne</span>'
+                f'<span><i style="background:{CYAN}"></i>Médiane</span></div></div>')
+        fig = go.Figure()
+        for champ, label, teinte, trait in [("mean","Moyenne",VIOLET,"solid"),("median","Médiane",CYAN,"dash")]:
+            fig.add_scatter(x=list(range(len(noms))), y=[float(v) if pd.notna(v) else None for v in suivi[champ]],
+                name=label, mode="lines+markers", connectgaps=False, marker=dict(size=6 if champ=="mean" else 4),
+                line=dict(color=teinte,width=2.5,dash=trait),
+                customdata=[[n,int(nb)] for n,nb in zip(noms,suivi["size"].fillna(0))],
+                hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]} prompts<br>"+label+" · %{y:.1f} mots<extra></extra>")
+        idx = sorted({round(k*(len(noms)-1)/6) for k in range(7)})
+        fig.update_xaxes(tickvals=idx,ticktext=[noms[i] for i in idx])
+        fig.update_yaxes(title="Mots par prompt",rangemode="tozero",nticks=6)
+        fig.update_layout(hovermode="x")
+        tracer_analyse(fig, "longueur_temps", 223)
+        if suivi["size"].isna().any():
+            st.caption("Les interruptions correspondent aux périodes sans prompt textuel.")
+    with st.container(key="chart_detail_prompts", border=True):
+        st.html(f'<div class="chart-heading">{image_icone("source", VIOLET)}Longueur par thème</div>')
+        detail = textes.groupby("categorie")["nombre_mots"].agg(["size","sum","mean","median","max"])
+        detail = detail.sort_values("size", ascending=False, kind="stable").reset_index()
+        detail.columns = ["Thème","Prompts","Mots","Moyenne","Médiane","Maximum"]
+        st.dataframe(detail, hide_index=True, width="stretch", column_config={
+            col:st.column_config.NumberColumn(format="%.1f") for col in ["Moyenne","Médiane"]})
+        st.caption("Longueurs en mots. La longueur seule ne permet pas de juger la qualité d’une demande.")
+
+
 # 9. Navigation entre les quatre analyses
 
 if page == "Vue d’ensemble":
@@ -943,25 +1103,7 @@ elif page == "Analyse thématique":
     afficher_themes(messages, debut, fin)
 
 elif page == "Analyse des prompts":
-    g1, g2 = st.columns(2)
-    avec_texte = prompts[prompts["nombre_mots"] > 0]
-    f1 = None
-    if not avec_texte.empty:
-        f1 = go.Figure(go.Histogram(x=avec_texte["nombre_mots"], nbinsx=50, marker_color=VIOLET))
-        f1.update_xaxes(title="Nombre de mots")
-        f1.update_yaxes(title="Prompts")
-    mots_exclus = ["les", "des", "une", "dans", "pour", "avec", "est", "que", "qui", "sur", "pas", "plus", "mon", "mes", "son", "ses", "vous", "nous", "moi", "toi", "cette", "cela", "mais", "donc", "tout", "comme", "être", "the", "and", "for", "you", "with", "this", "that", "are", "from", "have", "not", "can", "your", "par", "sont", "votre", "ces", "aux", "peut", "fait", "non"]
-    frequences = {}
-    for texte in prompts["texte"].fillna(""):
-        for mot in str(texte).lower().split():
-            mot = mot.strip(".,!?;:()[]")
-            if 2 < len(mot) <= 45 and mot.isalpha() and mot not in mots_exclus:
-                frequences[mot] = frequences.get(mot, 0) + 1
-    df_mots = pd.DataFrame(list(frequences.items()), columns=["mot", "frequence"])
-    df_mots = df_mots.sort_values("frequence", ascending=False).head(15)
-    f2 = graphique_barres(df_mots["frequence"], df_mots["mot"], horizontal=True) if not df_mots.empty else None
-    afficher_graphique(f1, g1, "Longueur des prompts", "longueur")
-    afficher_graphique(f2, g2, "Les 15 mots les plus utilisés", "mots")
+    afficher_prompts(prompts, debut, fin, auteur)
 
 with st.sidebar:
     st.divider()
@@ -1174,34 +1316,38 @@ def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
         pdf.savefig(fig)
 
 
-        # PAGE 4 : Analyse des prompts
+        # PAGE 4 : les mots privés ne sont jamais repris dans le rapport.
         fig = page("04  Analyse des prompts", 4)
-        ax = axe(fig, [.12, .49, .82, .25], "Distribution de la longueur des prompts textuels")
         if tailles.empty:
-            sans_donnees(ax)
-            texte = "Aucun prompt textuel exploitable dans la sélection."
-            reco = "Sélectionnez une période contenant des prompts textuels."
+            note(fig, "Aucun prompt textuel", "La sélection ne contient aucun message utilisateur avec des mots exploitables. Vérifiez les filtres de période, de thème et d’auteur.", .74)
         else:
-            # Classes explicites : les prompts très longs restent inclus.
-            bornes = [0, 10, 25, 50, 100, 250, float("inf")]
-            etiquettes = ["1–10", "11–25", "26–50", "51–100", "101–250", "251+"]
-            classes = pd.cut(tailles, bins=bornes, labels=etiquettes)
-            ax.bar(etiquettes, classes.value_counts(sort=False).values, color=violet)
-            ax.set_xlabel("Nombre de mots par prompt", fontsize=9)
-            ax.set_ylabel("Prompts")
-            mediane = tailles.median()
-            texte = (f"Sur {nb(len(tailles))} prompts textuels, la longueur médiane est "
-                     f"de {decimal(mediane)} mots et la moyenne de {decimal(tailles.mean())} mots. "
-                     "La médiane résume la longueur typique sans être trop influencée par les demandes très longues.")
-            reco = ("Si vos demandes sont complexes, précisez le contexte, l’objectif et le format souhaité. "
-                    "Une demande courte peut également être suffisante : la longueur seule ne mesure pas sa qualité.")
-        note(fig, "Interprétation", texte, .41)
-        note(fig, "Recommandation", reco, .29)
-        note(fig, "Limites et confidentialité",
-             "Les résultats dépendent des données actives et des filtres sélectionnés. "
-             "Les durées réelles et la qualité des réponses ne sont pas mesurées. "
-             "Les contenus des prompts, titres de conversations et mots personnels ne sont pas reproduits.", .16)
+            for i, (titre, valeur) in enumerate([
+                ("Prompts textuels", nb(len(tailles))), ("Mots au total", nb(int(tailles.sum()))),
+                ("Moyenne en mots", decimal(tailles.mean())), ("Médiane en mots", decimal(tailles.median()))
+            ]):
+                x = .07 + i * .225
+                fig.text(x, .765, titre, fontsize=8.5, color=gris)
+                fig.text(x, .726, valeur, fontsize=16, color=violet, weight="bold")
+            ax = axe(fig, [.12, .493, .82, .17], "Nombre de prompts par tranche de longueur")
+            effectifs = distribution_prompts(tailles)
+            rects = ax.bar(effectifs.index.tolist(), effectifs.values,
+                           color=[bleu if v==effectifs.max() else violet for v in effectifs])
+            ax.bar_label(rects,labels=[nb(int(v)) if v else "" for v in effectifs], fontsize=8, padding=3)
+            ax.set_xlabel("Mots par prompt", fontsize=9)
+            ax.set_ylim(0, effectifs.max()*1.23)
+            ax.yaxis.get_major_locator().set_params(integer=True)
+            suivi, noms, periode = tendance_prompts(prompts[prompts["nombre_mots"]>0],debut,fin)
+            ax = axe(fig, [.12, .235, .82, .145], f"Longueur par {periode} en mots")
+            ax.plot(range(len(noms)),suivi["mean"],color=violet,label="Moyenne",marker="o",markersize=4,lw=2)
+            ax.plot(range(len(noms)),suivi["median"],color=bleu,label="Médiane",ls="--",marker="o",markersize=2,lw=1.6)
+            idx = sorted({round(k*(len(noms)-1)/5) for k in range(6)})
+            ax.set_xticks(idx, [noms[i] for i in idx])
+            ax.set_ylim(bottom=0, top=max(suivi["mean"].max(),suivi["median"].max())*1.15)
+            ax.legend(loc="lower right",bbox_to_anchor=(1,1.01),ncol=2,fontsize=8,frameon=False)
+            note(fig,"Lecture des résultats",bilan_prompts(tailles) +
+                 " Seuls les messages utilisateur contenant des mots sont analysés. La longueur ne mesure pas la qualité. Les mots fréquents et les textes des prompts ne figurent pas dans ce rapport.", .177)
         pdf.savefig(fig)
+
 
     return memoire.getvalue()
 

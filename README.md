@@ -34,5 +34,12 @@ Le classement, l’anneau et le graphique d’évolution suivent le choix **Conv
 
 Les pourcentages utilisent comme dénominateur le total des conversations ou le total des messages filtrés. Les jours actifs correspondent aux dates distinctes de chaque thème et ne doivent pas être additionnés entre thèmes. La page 3 du PDF compare les deux répartitions. Les catégories sont attribuées par ordre de priorité à partir du titre, sans analyse sémantique du contenu. « Autres » désigne les titres sans correspondance.
 
+## Analyse des prompts
+Seuls les messages utilisateur contenant au moins un mot sont retenus pour cette vue et la page 4 du rapport. Le filtre Assistant seul ne fournit donc aucun prompt. Les longueurs comptent les suites de lettres ou de chiffres, en conservant les apostrophes et traits d’union internes. La ponctuation isolée est exclue.
+
+Le premier graphique affiche les effectifs ou la part des prompts de chaque tranche. Le classement du vocabulaire compte les répétitions en mode **Occurrences**, ou une présence par demande en mode **Prompts**. Il retient jusqu’à 15 termes alphabétiques, sans distinction de casse, après exclusion de mots courants et des termes de moins de 3 ou plus de 45 lettres, sauf IA et AI. Les apostrophes et traits d’union séparent ici les termes. Sur un export personnel, le classement est masqué par défaut. Les mots et textes privés ne figurent pas dans le PDF ni le CSV.
+
+La courbe compare moyenne et médiane par jour jusqu’à 45 jours, puis par mois jusqu’à 1 096 jours, puis par année. Les périodes sans texte restent vides. Les écarts de longueur ne mesurent pas la qualité des demandes.
+
 ## Photographie
 [Absolute pege strasbourg 01.JPG](https://commons.wikimedia.org/wiki/File:Absolute_pege_strasbourg_01.JPG) de Jonathan M, mars 2008, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Le fichier original est conservé dans le dépôt. L’application ne charge plus cette photo.
