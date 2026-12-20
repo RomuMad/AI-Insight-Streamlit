@@ -338,12 +338,9 @@ st.html('''
 
 .hero {position:relative; isolation:isolate; overflow:hidden; padding: 2px 0 15px;}
 .hero-title, .hero-subtitle, .hero-line {position:relative; z-index:2;}
-.hero-campus {position:absolute; right:0; top:0; bottom:0; width:33%; z-index:0; overflow:hidden; mask-image:linear-gradient(to right,transparent 0%,black 37%);}
-.hero-campus img {width:100%;height:100%;object-fit:cover;object-position: center 42%; filter: saturate(.72) brightness(.76);}
-.hero-campus::after {content:"";position:absolute;inset:0;background:linear-gradient(100deg,rgba(24,30,56,.56),rgba(70,50,123,.14)),linear-gradient(to top,rgba(18,25,48,.65),transparent 40%);pointer-events:none;}
-.hero-photo-credit {position:absolute;bottom:6px;right:9px;z-index:1;font-size:9px;color:#dbe0ef;text-shadow:0 1px 3px #000;}
-@media (max-width:1100px) {.hero-campus {opacity:.67;width:31%;}}
-@media (max-width:750px) {.hero-campus {display:none;}}
+.hero-academique {position:absolute; z-index:3; left:12px; top:24px; color:#e4e9f9; font-size:17px; font-weight:550; letter-spacing:-.3px;}
+@media (max-width:1100px) {.hero-academique {font-size:13px;top:3px;}}
+@media (max-width:750px) {.hero-academique {display:none;}}
 
 </style>
 ''')
@@ -374,8 +371,7 @@ def image_icone(nom, couleur="#FFFFFF", taille=24):
 def afficher_entete():
     logo = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#B18AFB"/><stop offset="1" stop-color="#5145DB"/></linearGradient></defs><rect width="56" height="56" rx="14" fill="url(#g)"/><rect x="12" y="31" width="7" height="14" rx="2" fill="white"/><rect x="24" y="21" width="7" height="24" rx="2" fill="white"/><rect x="36" y="10" width="7" height="35" rx="2" fill="white"/></svg>'''
     image = base64.b64encode(logo.encode()).decode()
-    campus = base64.b64encode((Path(__file__).parent / "pege.jpg").read_bytes()).decode()
-    st.html(f'''<div class="hero"><div class="hero-campus"><img src="data:image/jpeg;base64,{campus}" alt="Façade du PEGE"><span class="hero-photo-credit">Photo : Jonathan M · CC BY-SA 3.0</span></div><div class="hero-title"><img src="data:image/svg+xml;base64,{image}" alt=""> <div>AI <span>Insight</span></div></div><div class="hero-subtitle">ANALYSE DES USAGES DE L’IA · {"MON EXPORT" if importe else "DÉMONSTRATION"}</div><div class="hero-line"></div></div>''')
+    st.html(f'''<div class="hero"><div class="hero-academique">Université de Strasbourg</div><div class="hero-title"><img src="data:image/svg+xml;base64,{image}" alt=""> <div>AI <span>Insight</span></div></div><div class="hero-subtitle">ANALYSE DES USAGES DE L’IA · {"MON EXPORT" if importe else "DÉMONSTRATION"}</div><div class="hero-line"></div></div>''')
 
 
 def titre_section(titre, debut, fin):
