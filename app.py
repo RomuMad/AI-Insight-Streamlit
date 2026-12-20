@@ -328,12 +328,50 @@ st.html('''
 [data-testid="stSidebar"] [data-baseweb="select"] > div,
 [data-testid="stSidebar"] [data-baseweb="input"] { background:#1b2941; border-color:#40516c; border-radius:9px; }
 [data-testid="stSidebar"] [data-baseweb="tag"] { background:#6356de; color:white; border-radius:6px; }
-.hero {text-align:center; padding: 0 0 13px; border-bottom:1px solid #36425b;}
-.hero-title {display:flex; align-items:center; justify-content:center; gap:13px; font-size:clamp(34px,4.1vw,56px); font-weight:780; letter-spacing:-2px; line-height:1.15; color:#f8faff;}
-.hero-title img {width:clamp(41px,4.2vw,57px); height:auto; flex:none; filter:drop-shadow(0 3px 12px #7462ff5c);}
-.hero-title span {background:linear-gradient(95deg,#c084fc,#8b6aff 55%,#38bdf8); -webkit-background-clip:text; background-clip:text; color:transparent;}
-.hero-subtitle {font-size:clamp(9px,.85vw,12px); letter-spacing:.25em; color:#aebbd7; margin:9px 0 11px; font-weight:600;}
-.hero-line {height:4px;width:62px;background:linear-gradient(90deg,#9c64f9,#5e76ff);border-radius:8px;margin:auto;}
+/* Le bandeau suit la largeur réellement disponible, même avec la barre latérale ouverte. */
+.ai-entete {container-type:inline-size; width:100%;}
+.ai-bandeau {
+    display:flex; align-items:center; justify-content:space-between;
+    position:relative; isolation:isolate; overflow:hidden; gap:20px;
+    padding:clamp(20px,2.4cqw,35px) clamp(20px,2.9cqw,44px);
+    border-radius:clamp(14px,1.7cqw,24px); color:#fafbff;
+    background:radial-gradient(ellipse 42% 175% at 36% 115%,#332281a6,transparent 83%),
+               linear-gradient(110deg,#0c1026,#17183e 49%,#0b142d);
+    box-shadow:inset 0 0 0 1px #b8b8ff25, 0 5px 16px #07092124;
+    line-height:1.25; text-align:left; overflow-wrap:anywhere;
+}
+.ai-bandeau::after {content:"";position:absolute;inset:auto 0 0;height:4px;
+    background:linear-gradient(95deg,#5832b0,#ac65ff 35%,#703dff 60%,#338bff);}
+.ai-bandeau img.ai-vagues {position:absolute;inset:0;width:100%;height:100%;object-fit:fill;
+    z-index:-1;pointer-events:none;}
+.ai-marque,.ai-campus {display:flex;align-items:center;min-width:0;}
+.ai-marque {gap:clamp(13px,1.7cqw,26px);}
+.ai-marque img {width:clamp(50px,6.45cqw,94px);height:auto;flex:none;}
+.ai-nom {font-size:clamp(30px,4cqw,56px);font-weight:800;line-height:1.1;letter-spacing:-.04em;}
+.ai-nom span {color:#bfa6ff;}
+@supports (background-clip:text) {
+    .ai-nom span {background:linear-gradient(100deg,#ce99ff,#9973ff 42%,#52d7ff);
+        background-clip:text;color:transparent;}
+}
+.ai-legende {font-size:clamp(14px,1.63cqw,23px);line-height:1.35;margin-top:3px;color:#eff1ff;}
+.ai-campus {gap:clamp(9px,1.1cqw,16px);font-size:clamp(16px,1.93cqw,28px);
+    letter-spacing:-.02em;font-weight:650;}
+.ai-campus img {width:clamp(30px,4.2cqw,60px);height:auto;flex:none;}
+@container (max-width: 700px) {
+    .ai-bandeau {flex-direction:column;align-items:flex-start;gap:14px;padding:18px 20px 20px;}
+    .ai-campus {font-size:14px;gap:8px;color:#e3defc;}
+    .ai-campus img {width:22px;}
+    .ai-bandeau img.ai-vagues {opacity:.45;}
+}
+@container (max-width: 430px) {
+    .ai-marque {display:grid;grid-template-columns:40px 1fr;gap:9px 11px;}
+    .ai-marque img {width:40px;}
+    .ai-identite {display:contents;}
+    .ai-legende {grid-column:1 / -1;margin:0;}
+    .ai-nom {font-size:clamp(22px,8cqw,30px);}
+    .ai-bandeau {padding-inline:16px;}
+}
+@media (forced-colors:active) {.ai-nom span {color:CanvasText;}}
 .section-head {display:flex; align-items:flex-start; gap:12px; margin-top:1px;}
 .section-head::before {content:""; flex:0 0 5px;height:34px;background:linear-gradient(#c084fc,#7663ef); border-radius:6px; margin-top:3px;}
 .section-name {font-size:clamp(22px,2.4vw,32px);font-weight:750;line-height:1.15;letter-spacing:-.7px;color:#f7f8ff;}
@@ -358,7 +396,7 @@ st.html('''
     .kpi-icon {width:36px;height:36px;flex-basis:36px;}
 }
 @media (max-width:900px) {.kpi-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
-@media (max-width:450px) {.hero-subtitle {letter-spacing:.11em;} .kpi-grid {grid-template-columns:1fr;}}
+@media (max-width:450px) {.kpi-grid {grid-template-columns:1fr;}}
 
 /* Proposition de section d’insights, dans la continuité du tableau de bord. */
 .insights-title {display:flex;align-items:center;gap:10px;font-size:21px;font-weight:720;color:#f4f6ff;letter-spacing:-.3px;}
@@ -404,17 +442,12 @@ st.html('''
 .tempo-note b {color:#58deed;}
 @media (max-width:1070px){.tempo-stats {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}}
 @media (max-width:550px){.tempo-stats .insight-card {padding:10px;}.tempo-stats .insight-ico {display:none;}.tempo-stats .insight-top {font-size:12px;}.tempo-stats .insight-copy {line-height:1.3;}}
-.hero {position:relative; isolation:isolate; overflow:hidden; padding: 2px 0 15px;}
-.hero-title, .hero-subtitle, .hero-line {position:relative; z-index:2;}
-.hero-academique {position:absolute; z-index:3; left:12px; top:24px; color:#e4e9f9; font-size:17px; font-weight:550; letter-spacing:-.3px;}
-@media (max-width:1100px) {.hero-academique {font-size:13px;top:3px;}}
-@media (max-width:750px) {.hero-academique {display:none;}}
-
 </style>
 ''')
 
 # Icônes vectorielles : aucune image ni police externe nécessaire.
 ICONES = {
+    "universite": '<path stroke-width="1.25" d="M1 7 12 2l11 5H1ZM2 9h20M4 10v8m5-8v8m6-8v8m5-8v8M2 19h20M1 21h22"/>',
     "conversations": '<path d="M20 11a7 7 0 0 1-7 7H7l-4 3v-6a7 7 0 0 1 4-13h6a7 7 0 0 1 7 7z"/><path d="M7 8h9M7 12h6"/>',
     "messages": '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>',
     "moyenne": '<path d="m3 17 6-7 5 4 7-9"/><circle cx="3" cy="17" r="1.5"/><circle cx="9" cy="10" r="1.5"/><circle cx="14" cy="14" r="1.5"/><circle cx="21" cy="5" r="1.5"/>',
@@ -437,9 +470,42 @@ def image_icone(nom, couleur="#FFFFFF", taille=24):
 
 
 def afficher_entete():
-    logo = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#B18AFB"/><stop offset="1" stop-color="#5145DB"/></linearGradient></defs><rect width="56" height="56" rx="14" fill="url(#g)"/><rect x="12" y="31" width="7" height="14" rx="2" fill="white"/><rect x="24" y="21" width="7" height="24" rx="2" fill="white"/><rect x="36" y="10" width="7" height="35" rx="2" fill="white"/></svg>'''
+    logo = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <defs><linearGradient id="fond" x2="1" y2="1">
+    <stop stop-color="#b58aff"/><stop offset=".48" stop-color="#8436ff"/>
+    <stop offset="1" stop-color="#3022ce"/></linearGradient></defs>
+    <rect width="64" height="64" rx="15" fill="url(#fond)"/>
+    <path d="M17 46V37 M32 46V26 M47 46V16" stroke="white" stroke-width="9" stroke-linecap="round"/>
+    </svg>"""
+    # Courbes purement décoratives en arrière-plan, séparées des deux blocs de texte.
+    courbes = "".join(
+        f'<path d="M{159+i*27} -8 C465 {6-i*5} 420 {131-i*2} 600 {104-i} '
+        f'S790 {152-i*5} 1020 {88-i*2.7}"/>' for i in range(10)
+    )
+    vagues = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 114" preserveAspectRatio="none">
+    <defs><linearGradient id="trait"><stop stop-color="#7551ff" stop-opacity="0"/>
+    <stop offset=".23" stop-color="#ac47ff" stop-opacity=".58"/>
+    <stop offset=".42" stop-color="#5a49fa" stop-opacity=".08"/>
+    <stop offset=".63" stop-color="#2aaaff" stop-opacity=".55"/>
+    <stop offset=".84" stop-color="#974eff" stop-opacity=".78"/>
+    <stop offset="1" stop-color="#11afff" stop-opacity=".6"/></linearGradient></defs>
+    <g fill="none" stroke="url(#trait)" stroke-width=".58">{courbes}</g></svg>"""
     image = base64.b64encode(logo.encode()).decode()
-    st.html(f'''<div class="hero"><div class="hero-academique">Université de Strasbourg</div><div class="hero-title"><img src="data:image/svg+xml;base64,{image}" alt=""> <div>AI <span>Insight</span></div></div><div class="hero-subtitle">ANALYSE DES USAGES DE L’IA</div><div class="hero-line"></div></div>''')
+    motif = base64.b64encode(vagues.encode()).decode()
+    st.html(f"""
+    <div class="ai-entete">
+      <div class="ai-bandeau">
+        <img class="ai-vagues" src="data:image/svg+xml;base64,{motif}" alt="">
+        <div class="ai-marque">
+          <img src="data:image/svg+xml;base64,{image}" alt="">
+          <div class="ai-identite">
+            <div class="ai-nom" translate="no" lang="en" role="heading" aria-level="1">AI <span>Insight</span></div>
+            <div class="ai-legende">Analyse des usages de l’intelligence artificielle</div>
+          </div>
+        </div>
+        <div class="ai-campus">{image_icone("universite", "#C1A4FF", 40)}<span>Université de Strasbourg</span></div>
+      </div>
+    </div>""")
 
 
 def titre_section(titre, debut, fin):
@@ -487,7 +553,7 @@ def ouvrir_page(nom):
 
 
 with st.sidebar:
-    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.7</div>')
+    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.8</div>')
     for i, (nom, icone) in enumerate(PAGES.items()):
         st.button(nom, icon=icone, key=f"nav_{i}", disabled=not importe, on_click=ouvrir_page, args=(nom,),
                   type="primary" if importe and st.session_state.page == nom else "secondary", width="stretch")
