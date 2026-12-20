@@ -336,6 +336,8 @@ st.html('''
 .insight-note {font-size:11px;color:#96a6c1;margin-top:8px;}
 @media (max-width:900px){.insight-grid{grid-template-columns:1fr;}.insights-header{flex-wrap:wrap;}}
 
+.st-key-chart_tendance [role="radio"][aria-checked="true"],
+.st-key-chart_tendance [role="radio"][aria-checked="true"] p {color:#E7DFFF !important;}
 .tempo-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;}
 .tempo-stats .insight-card {border-top:2px solid var(--accent);padding:13px 15px 14px;}
 .tempo-stats .insight-number {font-size:clamp(23px,2.1vw,30px);margin:7px 0 2px;line-height:1.15;}
@@ -449,7 +451,9 @@ st.html('''
 
 # 5. Données de la session. Le cache partagé est réservé à la démo.
 def reinitialiser_filtres():
-    for cle in ["periode", "themes", "auteurs", "pas_temps"]:
+    # Un nouveau sélecteur synchronise le bouton actif avec le pas par défaut.
+    st.session_state.revision_temps = st.session_state.get("revision_temps", 0) + 1
+    for cle in ["periode", "themes", "auteurs"]:
         st.session_state.pop(cle, None)
 
 
@@ -706,9 +710,13 @@ def afficher_temps(messages, debut, fin, auteur):
         titre, choix = st.columns([1.3,1], vertical_alignment="center")
         titre.html(f'<div class="chart-heading">{image_icone("pic", VIOLET)}Évolution des messages</div>')
         defaut = "Jour" if len(quotidien) <= 45 else ("Semaine" if len(quotidien) <= 550 else "Mois")
+        cle_pas = f"pas_temps_{st.session_state.get('revision_temps', 0)}"
         pas = choix.segmented_control("Regrouper par", ["Jour", "Semaine", "Mois"],
-                                     default=defaut, key="pas_temps", label_visibility="collapsed",
-                                     width="stretch") or defaut
+                                     default=defaut, key=cle_pas, label_visibility="collapsed",
+                                     width="stretch")
+        if pas is None:
+            st.session_state.revision_temps = st.session_state.get("revision_temps", 0) + 1
+            st.rerun()
         volumes = regrouper(quotidien, pas)
         labels = [intervalle(d, pas, debut, fin) for d in volumes.index]
         ticks = [f"{MOIS[d.month-1]} {d.year}" if pas == "Mois" else
