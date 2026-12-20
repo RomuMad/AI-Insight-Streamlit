@@ -1,0 +1,869 @@
+# AI Insight — application d’analyse personnelle des usages de ChatGPT
+import base64
+from pathlib import Path
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+# 1. Configuration
+st.set_page_config(page_title="AI Insight", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
+
+# 2. Fonctions d’importation et de préparation issues du notebook
+categories = {
+    "Programmation et Data": [
+        "python", "sql", "programmation", "data",
+        "streamlit", "github", "power bi", "code"
+    ],
+    "Études et Formation": [
+        "cours", "examen", "révision", "exercice",
+        "économétrie", "statistique", "master"
+    ],
+    "Emploi et Carrière": [
+        "stage", "emploi", "candidature", "cv",
+        "entretien", "recrutement", "alternance"
+    ],
+    "Intelligence artificielle": [
+        "copilot", "llm", "rag", "agent ia",
+        "chatgpt", "intelligence artificielle"
+    ],
+    "Administration": [
+        "préfecture", "titre de séjour", "crous",
+        "impôt", "administratif", "dossier"
+    ],
+    "Communication et Rédaction": [
+        "correction", "reformulation", "traduction",
+        "rédaction", "message", "orthographe"
+    ],
+    "Vie quotidienne": [
+        "voyage", "cuisine", "sport", "shopping",
+        "restaurant", "santé", "transport"
+    ]
+}
+
+def classifier_theme(titre):
+    titre = str(titre).lower()
+
+    for categorie, mots_cles in categories.items():
+        for mot in mots_cles:
+            if mot in titre:
+                return categorie
+
+    return "Autres"
+
+# Données entièrement simulées, reproductibles, au format des conversations.
+def exemple():
+    from random import Random
+    from datetime import datetime, timezone, timedelta
+    rng = Random(107)
+    sujets = [
+        ("Projet Python et SQL", "interpréter un tableau de données avec Python"),
+        ("Exercice de statistique", "expliquer la variance et la moyenne avec un exemple"),
+        ("Révision du cours", "résumer les hypothèses du modèle linéaire"),
+        ("Préparation entretien", "préparer les questions pour un entretien de stage"),
+        ("Agent IA", "décrire le fonctionnement des modèles de langage"),
+        ("Dossier administratif", "organiser les étapes du dossier étudiant"),
+        ("Traduction en anglais", "traduire ce message en anglais professionnel"),
+        ("Voyage en train", "comparer les itinéraires et les temps de trajet"),
+        ("Code de visualisation", "tracer un graphique avec des données mensuelles"),
+    ]
+    amorces = ["Comment", "Peux-tu", "Aide-moi à", "Quelle méthode choisir pour"]
+    precisions = ["", " en trois étapes", " avec une explication simple", " dans un projet universitaire"]
+    resultat = []
+    for i in range(240):
+        titre, sujet = rng.choice(sujets)
+        mois = rng.choices(range(1,13), weights=[9,7,9,14,16,6,3,4,12,17,14,10])[0]
+        date = datetime(2026, mois, rng.randint(1,18 if mois == 12 else 28),
+                        rng.choice([8,10,12,14,15,16,18,19,20,20,21,21,22]),
+                        rng.randrange(60), tzinfo=timezone.utc)
+        conv = dict(conversation_id=f"demo-{i}", title=titre, mapping={}, create_time=date.timestamp())
+        for j in range(rng.randint(2, 12)):
+            texte = rng.choice(amorces) + " " + sujet + rng.choice(precisions) + " ?"
+            for role, contenu in [("user", texte), ("assistant", "Réponse simulée.")]:
+                ident = f"{i}-{j}-{role}"
+                conv["mapping"][ident] = {"message": dict(id=ident, create_time=date.timestamp(),
+                    author={"role":role}, content={"parts":[contenu]})}
+                date += timedelta(seconds=rng.randrange(15,100))
+        conv["update_time"] = date.timestamp()
+        resultat.append(conv)
+    return resultat
+
+
+@st.cache_data(show_spinner=False)
+def donnees_demo():
+    return preparer_donnees(exemple())
+
+
+def preparer_donnees(conversations_importees):
+
+    conversations = []
+    messages = []
+
+    # Extraction des données
+
+    for conv in conversations_importees:
+
+        conversation_id = conv.get("conversation_id") or conv.get("id")
+
+        conversations.append({
+            "conversation_id": conversation_id,
+            "title": conv.get("title"),
+            "create_time": conv.get("create_time"),
+            "update_time": conv.get("update_time"),
+            "model": conv.get("default_model_slug"),
+            "is_archived": conv.get("is_archived"),
+            "is_starred": conv.get("is_starred"),
+            "is_study_mode": conv.get("is_study_mode")
+        })
+
+        for node in (conv.get("mapping") or {}).values():
+
+            message = node.get("message")
+
+            if message is not None:
+
+                role = message.get("author", {}).get("role")
+
+                if role in ["user", "assistant"]:
+
+                    messages.append({
+                        "message_id": message.get("id"),
+                        "conversation_id": conversation_id,
+                        "role": role,
+                        "create_time": message.get("create_time"),
+                        "content": message.get("content")
+                    })
+
+    # Création des DataFrames
+
+    df_conv = pd.DataFrame(conversations)
+    df_msg = pd.DataFrame(messages)
+
+    if df_conv.empty or df_msg.empty:
+        raise ValueError("Aucune donnée exploitable dans cet export.")
+
+    # Nettoyage des données
+
+    df_conv = df_conv.dropna(subset=["conversation_id"])
+
+    df_conv = df_conv.drop_duplicates(
+        subset=["conversation_id"]
+    )
+
+    df_msg = df_msg.drop_duplicates(
+        subset=["conversation_id", "message_id"]
+    )
+
+    df_conv["model"] = df_conv["model"].fillna("Non renseigné")
+    df_conv["title"] = df_conv["title"].fillna("Sans titre")
+
+    # Conversion des dates
+
+    for colonne in ["create_time", "update_time"]:
+
+        df_conv[colonne] = pd.to_datetime(
+            df_conv[colonne],
+            unit="s",
+            utc=True,
+            errors="coerce"
+        )
+
+    df_msg["create_time"] = pd.to_datetime(
+        df_msg["create_time"],
+        unit="s",
+        utc=True,
+        errors="coerce"
+    )
+
+    # Extraction du texte
+
+    def extraire_texte(contenu):
+
+        if not isinstance(contenu, dict):
+            return ""
+
+        textes = []
+
+        for partie in contenu.get("parts", []):
+
+            if isinstance(partie, str):
+                textes.append(partie)
+
+        return " ".join(textes)
+
+    df_msg["texte"] = df_msg["content"].apply(extraire_texte)
+
+    # Création des variables d'analyse
+
+    df_msg["annee"] = df_msg["create_time"].dt.year
+    df_msg["mois"] = df_msg["create_time"].dt.month
+    df_msg["date"] = df_msg["create_time"].dt.date
+    df_msg["jour"] = df_msg["create_time"].dt.day_name()
+    df_msg["heure"] = df_msg["create_time"].dt.hour
+
+    df_msg["nombre_caracteres"] = df_msg["texte"].str.len()
+
+    df_msg["nombre_mots"] = (
+        df_msg["texte"].str.split().str.len()
+    )
+
+    # Classification thématique
+
+    df_conv["categorie"] = df_conv["title"].apply(
+        classifier_theme
+    )
+
+    df_msg = df_msg.merge(
+        df_conv[["conversation_id", "categorie"]],
+        on="conversation_id",
+        how="left"
+    )
+
+    df_msg["categorie"] = df_msg["categorie"].fillna("Autres")
+
+    return df_conv, df_msg
+
+# 3. Identité visuelle commune
+VIOLET = "#A78BFA"
+BLEU = "#60A5FA"
+CYAN = "#22D3EE"
+INDIGO = "#818CF8"
+PALETTE = ["#A78BFA", "#22D3EE", "#60A5FA", "#818CF8", "#C084FC", "#34D399", "#F59E0B", "#64748B"]
+
+st.html('''
+<style>
+.stApp {
+    background: radial-gradient(ellipse at 98% 0%, #312061 0%, transparent 32%),
+                radial-gradient(ellipse at 60% 100%, #17254b 0%, transparent 45%), #10192c;
+    color: #f1f5ff;
+    font-family: "Segoe UI Variable", "Segoe UI", Arial, sans-serif;
+}
+[data-testid="stHeader"] { background: transparent; height: 2.55rem; }
+[data-testid="stMainBlockContainer"] {
+    max-width: 1650px; padding: 2.25rem 1.65rem 1.5rem;
+}
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] { gap: .85rem; }
+[data-testid="stSidebar"] {
+    background: linear-gradient(160deg, #17223b 0%, #101a2e 46%, #111c30 100%);
+    border-right: 1px solid #293852;
+}
+[data-testid="stSidebarContent"] {padding: 0 12px !important; gap: 5px !important;}
+[data-testid="stSidebarHeader"] {padding: .1rem .25rem; height:36px !important; min-height:36px !important; margin:0 !important;}
+[data-testid="stSidebarUserContent"] {padding: .1rem .3rem .6rem !important; margin-top:0 !important;}
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .48rem; }
+[data-testid="stSidebar"] hr { margin: .55rem 0; border-color: #35435c; }
+.sidebar-heading {font-size: 19px; font-weight: 720; letter-spacing: -.5px; margin: 0 0 .45rem; color:#f4f6ff;}
+.sidebar-version {font-size: 11px; color:#aab8d2; font-weight: 500; margin: 0 0 .45rem;}
+.sidebar-section {display:flex; align-items:center; gap:9px; font-weight:650; font-size:15px; color:#edf1ff; margin: .15rem 0 .1rem;}
+[data-testid="stSidebar"] [data-testid="stButton"] button {
+    min-height: 41px; border-radius: 9px; color:#e7edff; width:100%;
+    border: 1px solid #34445f; background: #19263c;
+    transition: background .15s, border-color .15s;
+}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button {
+    justify-content: flex-start; padding: .55rem .7rem; gap:.7rem;
+    border-color: transparent; background:transparent;
+}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button > div {justify-content:flex-start; gap:.65rem;}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button p {font-size:14px; font-weight:600; color:inherit;}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button:hover {background:#22334e;border-color:#5168a0;}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button[kind="primary"],
+[data-testid="stSidebar"] [class*="st-key-nav_"] [data-testid="stBaseButton-primary"] {
+    color: white; border: 1px solid #9a7cff;
+    background: linear-gradient(115deg,#8b5cf6,#6357ef 60%,#4f46e5);
+    box-shadow:0 4px 14px #6951db44;
+}
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {font-size: 12.5px; color:#d5def0;}
+[data-testid="stSidebar"] [data-baseweb="select"] > div,
+[data-testid="stSidebar"] [data-baseweb="input"] { background:#1b2941; border-color:#40516c; border-radius:9px; }
+[data-testid="stSidebar"] [data-baseweb="tag"] { background:#6356de; color:white; border-radius:6px; }
+.hero {text-align:center; padding: 0 0 13px; border-bottom:1px solid #36425b;}
+.hero-title {display:flex; align-items:center; justify-content:center; gap:13px; font-size:clamp(34px,4.1vw,56px); font-weight:780; letter-spacing:-2px; line-height:1.15; color:#f8faff;}
+.hero-title img {width:clamp(41px,4.2vw,57px); height:auto; flex:none; filter:drop-shadow(0 3px 12px #7462ff5c);}
+.hero-title span {background:linear-gradient(95deg,#c084fc,#8b6aff 55%,#38bdf8); -webkit-background-clip:text; background-clip:text; color:transparent;}
+.hero-subtitle {font-size:clamp(9px,.85vw,12px); letter-spacing:.25em; color:#aebbd7; margin:9px 0 11px; font-weight:600;}
+.hero-line {height:4px;width:62px;background:linear-gradient(90deg,#9c64f9,#5e76ff);border-radius:8px;margin:auto;}
+.section-head {display:flex; align-items:flex-start; gap:12px; margin-top:1px;}
+.section-head::before {content:""; flex:0 0 5px;height:34px;background:linear-gradient(#c084fc,#7663ef); border-radius:6px; margin-top:3px;}
+.section-name {font-size:clamp(22px,2.4vw,32px);font-weight:750;line-height:1.15;letter-spacing:-.7px;color:#f7f8ff;}
+.section-period {font-size:13px;color:#adbbd4;margin-top:5px;}
+.kpi-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;}
+.kpi-card {position:relative;overflow:hidden;min-width:0;min-height:110px;display:flex;align-items:center;gap:12px;border:1px solid #465774;border-radius:15px;padding:17px 13px 19px;background:linear-gradient(155deg,#1c2943,#17243b 65%,#20274c);box-shadow:0 5px 16px #00000030;}
+.kpi-card::after {content:"";position:absolute;bottom:0;left:0;right:0;height:4px;background:var(--accent);box-shadow:0 -6px 23px var(--accent);}
+.kpi-icon {flex:0 0 44px;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,var(--accent),var(--deep));box-shadow:inset 0 1px 5px #ffffff38,0 5px 13px #00000022;}
+.kpi-text {min-width:0;}
+.kpi-label {color:#d5def2;font-size:clamp(11px,1vw,14px);line-height:1.25;font-weight:500;}
+.kpi-value {color:#f7faff;font-size:clamp(23px,2.4vw,35px);font-weight:750;letter-spacing:-.7px;line-height:1.2;font-variant-numeric:tabular-nums;margin-top:5px;white-space:nowrap;}
+[class*="st-key-chart_"] [data-testid="stVerticalBlockBorderWrapper"],
+[class*="st-key-chart_"][data-testid="stVerticalBlockBorderWrapper"] {background:linear-gradient(150deg,#1b2840,#152136);border:1px solid #40516b;border-radius:16px;box-shadow:0 6px 16px #00000026;}
+/* Le conteneur à clé est aussi stylé directement selon la version de Streamlit. */
+[data-testid="stVerticalBlock"][class*="st-key-chart_"] {background:linear-gradient(150deg,#1b2840,#152136);border:1px solid #40516b;border-radius:16px;box-shadow:0 6px 16px #00000026;}
+.chart-heading {display:flex;gap:9px;align-items:center;font-size:clamp(15px,1.55vw,20px);font-weight:720;color:#f1f4ff;letter-spacing:-.35px;line-height:1.25;}
+.chart-heading img {width:24px;height:24px;flex:none;}
+@media (max-width:1150px) {
+    [data-testid="stMainBlockContainer"] {padding-left:1rem;padding-right:1rem;}
+    .kpi-grid {gap:9px;}
+    .kpi-card {gap:8px;padding:13px 9px 16px;}
+    .kpi-icon {width:36px;height:36px;flex-basis:36px;}
+}
+@media (max-width:900px) {.kpi-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media (max-width:450px) {.hero-subtitle {letter-spacing:.11em;} .kpi-grid {grid-template-columns:1fr;}}
+
+/* Proposition de section d’insights, dans la continuité du tableau de bord. */
+.insights-title {display:flex;align-items:center;gap:10px;font-size:21px;font-weight:720;color:#f4f6ff;letter-spacing:-.3px;}
+.insights-title img {width:23px;height:23px;}
+.insights-header {display:flex;align-items:center;justify-content:space-between;margin:9px 0 12px;gap:12px;}
+.insights-filter {font-size:12px;color:#aab8d2;}
+.insight-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
+.insight-card {min-width:0;background:linear-gradient(145deg,#1b2840,#17223a);border:1px solid #40516b;border-radius:14px;padding:15px 17px 14px;box-shadow:0 6px 16px #00000026;}
+.insight-top {display:flex;align-items:center;gap:9px;font-size:13px;font-weight:650;color:#c7d2e8;}
+.insight-ico {display:grid;place-items:center;flex:0 0 31px;width:31px;height:31px;border-radius:8px;background:color-mix(in srgb,var(--accent) 15%,#18243d);}
+.insight-number {font-size:24px;color:#f6f7ff;font-weight:740;letter-spacing:-.5px;margin:9px 0 3px;}
+.insight-copy {font-size:13px;color:#acbad5;line-height:1.55;}
+.insight-copy b {color:#eef2ff;font-weight:650;}
+.insight-note {font-size:11px;color:#96a6c1;margin-top:8px;}
+@media (max-width:900px){.insight-grid{grid-template-columns:1fr;}.insights-header{flex-wrap:wrap;}}
+
+.hero {position:relative; isolation:isolate; overflow:hidden; padding: 2px 0 15px;}
+.hero-title, .hero-subtitle, .hero-line {position:relative; z-index:2;}
+.hero-academique {position:absolute; z-index:3; left:12px; top:24px; color:#e4e9f9; font-size:17px; font-weight:550; letter-spacing:-.3px;}
+.hero-campus {position:absolute; right:0; top:0; bottom:0; width:33%; z-index:0; overflow:hidden; mask-image:linear-gradient(to right,transparent 0%,black 37%);}
+.hero-campus img {width:100%;height:100%;object-fit:cover;object-position: center 42%; filter: saturate(.72) brightness(.76);}
+.hero-campus::after {content:"";position:absolute;inset:0;background:linear-gradient(100deg,rgba(24,30,56,.56),rgba(70,50,123,.14)),linear-gradient(to top,rgba(18,25,48,.65),transparent 40%);pointer-events:none;}
+.hero-photo-credit {position:absolute;bottom:6px;right:9px;z-index:1;font-size:9px;color:#dbe0ef;text-shadow:0 1px 3px #000;}
+@media (max-width:1100px) {.hero-academique {font-size:13px;top:3px;} .hero-campus {opacity:.67;width:31%;}}
+@media (max-width:750px) {.hero-academique, .hero-campus {display:none;}}
+
+</style>
+''')
+
+# Icônes vectorielles : aucune image ni police externe nécessaire.
+ICONES = {
+    "conversations": '<path d="M20 11a7 7 0 0 1-7 7H7l-4 3v-6a7 7 0 0 1 4-13h6a7 7 0 0 1 7 7z"/><path d="M7 8h9M7 12h6"/>',
+    "messages": '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>',
+    "moyenne": '<path d="m3 17 6-7 5 4 7-9"/><circle cx="3" cy="17" r="1.5"/><circle cx="9" cy="10" r="1.5"/><circle cx="14" cy="14" r="1.5"/><circle cx="21" cy="5" r="1.5"/>',
+    "utilisateur": '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2z"/>',
+    "barres": '<rect x="3" y="13" width="4" height="8" rx="1" fill="currentColor" stroke="none"/><rect x="10" y="8" width="4" height="13" rx="1" fill="currentColor" stroke="none"/><rect x="17" y="3" width="4" height="18" rx="1" fill="currentColor" stroke="none"/>',
+    "anneau": '<circle cx="12" cy="12" r="8" stroke-width="4" stroke-dasharray="33 17"/><path d="M12 2v10h10" stroke-width="2.5"/>',
+    "source": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
+    "pic": '<path d="M3 19 9 13l4 4 8-11M15 6h6v6"/>',
+    "horloge": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "calendrier": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h2M14 14h2M8 17h2"/>',
+    "ampoule": '<path d="M9 18h6M10 22h4M8 15a6 6 0 1 1 8 0l-1 2H9z"/>',
+    "filtres": '<path d="M3 5h18M6 11h12M10 17h4"/>'
+}
+
+def image_icone(nom, couleur="#FFFFFF", taille=24):
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" color="{couleur}" '
+           f'stroke="{couleur}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{ICONES[nom]}</svg>')
+    image = base64.b64encode(svg.encode()).decode()
+    return f'<img src="data:image/svg+xml;base64,{image}" width="{taille}" height="{taille}" alt="">'
+
+
+def afficher_entete():
+    logo = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#B18AFB"/><stop offset="1" stop-color="#5145DB"/></linearGradient></defs><rect width="56" height="56" rx="14" fill="url(#g)"/><rect x="12" y="31" width="7" height="14" rx="2" fill="white"/><rect x="24" y="21" width="7" height="24" rx="2" fill="white"/><rect x="36" y="10" width="7" height="35" rx="2" fill="white"/></svg>'''
+    image = base64.b64encode(logo.encode()).decode()
+    campus = base64.b64encode((Path(__file__).parent / "pege.jpg").read_bytes()).decode()
+    st.html(f'''<div class="hero"><div class="hero-campus"><img src="data:image/jpeg;base64,{campus}" alt="Façade du PEGE"><span class="hero-photo-credit">Photo : Jonathan M · CC BY-SA 3.0</span></div><div class="hero-academique">Université de Strasbourg</div><div class="hero-title"><img src="data:image/svg+xml;base64,{image}" alt=""> <div>AI <span>Insight</span></div></div><div class="hero-subtitle">ANALYSE DES USAGES DE L’IA · DÉMONSTRATION</div><div class="hero-line"></div></div>''')
+
+
+def titre_section(titre, debut, fin):
+    st.html(f'<div class="section-head"><div><div class="section-name">{titre}</div><div class="section-period">Activité simulée · {debut:%d/%m/%Y} — {fin:%d/%m/%Y} · UTC</div></div></div>')
+
+
+def nombre_fr(n):
+    return f"{n:,}".replace(",", " ")
+
+
+def carte_kpi(titre, valeur, icone, couleur, profonde):
+    return f'''<div class="kpi-card" style="--accent:{couleur};--deep:{profonde}"><div class="kpi-icon">{image_icone(icone, taille=26)}</div><div class="kpi-text"><div class="kpi-label">{titre}</div><div class="kpi-value">{valeur}</div></div></div>'''
+
+
+def afficher_indicateurs(conversations, messages, prompts):
+    cartes = [
+        carte_kpi("Conversations", nombre_fr(len(conversations)), "conversations", VIOLET, "#6841A6"),
+        carte_kpi("Messages", nombre_fr(len(messages)), "messages", BLEU, "#1F5A96"),
+        carte_kpi("Msg / conversation", f"{len(messages)/max(len(conversations),1):.1f}".replace(".", ","), "moyenne", CYAN, "#096B80"),
+        carte_kpi("Part utilisateur", f"{100*len(prompts)/max(len(messages),1):.0f} %", "utilisateur", INDIGO, "#4840AA")
+    ]
+    st.html('<div class="kpi-grid">' + ''.join(cartes) + '</div>')
+
+# 4. Navigation Streamlit native : pas de boutons radio dont le texte peut être masqué.
+PAGES = {
+    "Vue d’ensemble": ":material/dashboard:",
+    "Analyse temporelle": ":material/schedule:",
+    "Analyse thématique": ":material/sell:",
+    "Analyse des prompts": ":material/chat_bubble_outline:"
+}
+if "page" not in st.session_state or st.session_state.page not in PAGES:
+    st.session_state.page = "Vue d’ensemble"
+
+with st.sidebar:
+    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.0</div>')
+    for i, (nom, icone) in enumerate(PAGES.items()):
+        if st.button(nom, icon=icone, key=f"nav_{i}",
+                     type="primary" if st.session_state.page == nom else "secondary", width="stretch"):
+            st.session_state.page = nom
+            st.rerun()
+    st.divider()
+
+page = st.session_state.page
+
+# DESIGN FINAL AI INSIGHT
+st.html('''
+<style>
+[data-testid="stMainBlockContainer"] {
+    padding-top: 3.15rem !important;
+}
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: .38rem;
+}
+[data-testid="stSidebar"] [data-testid="stButton"] button {
+    min-height: 36px;
+}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button {
+    padding-top: .42rem;
+    padding-bottom: .42rem;
+}
+</style>
+''')
+
+afficher_entete()
+
+# 5. Données de démonstration
+def reinitialiser_filtres():
+    for cle in ["periode", "themes", "auteurs"]:
+        st.session_state.pop(cle, None)
+
+
+df_conversations, df_messages = donnees_demo()
+st.sidebar.caption("Démonstration · Données fictives")
+# 6. Filtres dynamiques
+
+date_min = df_messages["create_time"].min().date()
+date_max = df_messages["create_time"].max().date()
+categories_disponibles = sorted(df_messages["categorie"].unique())
+with st.sidebar:
+    st.divider()
+    st.html(f'<div class="sidebar-section">{image_icone("filtres", taille=19)} Filtres</div>')
+    periode = st.date_input("Période", (date_min, date_max), min_value=date_min, max_value=date_max,
+                           format="DD/MM/YYYY", key="periode")
+    themes_selectionnes = st.multiselect("Thématiques", categories_disponibles,
+                                        placeholder="Toutes les thématiques", key="themes")
+    auteur = st.selectbox("Auteurs", ["Tous", "Utilisateur", "Assistant"], key="auteurs")
+    st.button("Réinitialiser les filtres", icon=":material/restart_alt:", key="reset", on_click=reinitialiser_filtres,
+              width="stretch")
+    zone_exports = st.sidebar.expander("Exporter les résultats", expanded=False)
+
+if not isinstance(periode, (tuple, list)) or len(periode) != 2:
+    st.info("Sélectionnez une date de début et une date de fin.")
+    st.stop()
+
+debut, fin = periode
+messages = df_messages[(df_messages["create_time"].dt.date >= debut) &
+                       (df_messages["create_time"].dt.date <= fin)]
+if themes_selectionnes:
+    messages = messages[messages["categorie"].isin(themes_selectionnes)]
+if auteur != "Tous":
+    messages = messages[messages["role"] == {"Utilisateur": "user", "Assistant": "assistant"}[auteur]]
+conversations = df_conversations[df_conversations["conversation_id"].isin(messages["conversation_id"])]
+prompts = messages[messages["role"] == "user"]
+
+titre_section(page, debut, fin)
+
+# 7. Fonctions réutilisables de visualisation
+
+def afficher_graphique(fig, colonne, titre, cle, icone="barres"):
+    if fig is not None:
+        fig.update_layout(
+            template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(family="Segoe UI, Arial", size=12, color="#c6d1e8"),
+            height=303, margin=dict(l=12, r=13, t=8, b=24),
+            legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(color="#e9edff", size=12)),
+            hoverlabel=dict(bgcolor="#202d48", font_color="#f8fafc"),
+            separators=", "
+        )
+        fig.update_xaxes(showgrid=False, zeroline=False, automargin=True, linecolor="#52627d")
+        fig.update_yaxes(gridcolor="#34445f", zeroline=False, automargin=True)
+    with colonne.container(key=f"chart_{cle}", border=True):
+        st.html(f'<div class="chart-heading">{image_icone(icone, VIOLET)}{titre}</div>')
+        if fig is None:
+            st.info("Aucune donnée pour ce graphique avec les filtres actuels.")
+        else:
+            st.plotly_chart(fig, width="stretch", theme=None, config={"displaylogo": False, "responsive": True})
+
+
+def graphique_barres(x, y, horizontal=False):
+    fig = go.Figure(go.Bar(x=list(x), y=list(y), orientation="h" if horizontal else "v",
+                           marker=dict(color=VIOLET, line=dict(width=0)), hovertemplate="%{y} : %{x}<extra></extra>" if horizontal else "%{x} : %{y}<extra></extra>"))
+    if horizontal:
+        fig.update_yaxes(autorange="reversed", showgrid=False)
+        fig.update_xaxes(rangemode="tozero")
+    else:
+        fig.update_yaxes(rangemode="tozero")
+    return fig
+
+
+def graphique_evolution(prompts):
+    if prompts.empty:
+        return None
+    # Nombre de prompts par mois ; les mois sans activité apparaissent à zéro.
+    activite = prompts.set_index("create_time").resample("MS").size()
+    fig = go.Figure(go.Scatter(x=activite.index, y=activite.values, mode="lines+markers" if len(activite) == 1 else "lines",
+                              line=dict(color="#B18AFF", width=3), fill="tozeroy", fillcolor="rgba(139,92,246,0.28)",
+                              hovertemplate="%{x|%m/%Y} : %{y} prompts<extra></extra>"))
+    fig.update_xaxes(tickformat="%m/%Y", nticks=6)
+    fig.update_yaxes(rangemode="tozero", title="Prompts")
+    return fig
+
+
+def graphique_repartition(messages):
+    repartition = messages["role"].value_counts().reindex(["assistant", "user"], fill_value=0)
+    if repartition.sum() == 0:
+        return None
+    total = int(repartition.sum())
+    roles_fr = {"assistant": "Assistant", "user": "Utilisateur"}
+    roles = [role for role in repartition.index if repartition[role] > 0]
+    labels = [f"{roles_fr[role]} · {100*repartition[role]/total:.0f} %" for role in roles]
+    colors = ["#8B5CF6" if role == "assistant" else "#22D3EE" for role in roles]
+    fig = go.Figure(go.Pie(labels=labels, values=[int(repartition[role]) for role in roles], hole=.64,
+                           marker=dict(colors=colors, line=dict(color="#1b2840", width=1)), sort=False,
+                           textinfo="percent", textposition="inside", textfont=dict(color="white", size=13),
+                           domain=dict(x=[0,.65], y=[.02,.98]), hovertemplate="%{label}<br>%{value} messages<extra></extra>"))
+    fig.update_layout(legend=dict(x=.68, y=.50, yanchor="middle", xanchor="left"))
+    fig.add_annotation(text=f"<b>{nombre_fr(total)}</b><br><span style='font-size:12px;color:#b9c9e2'>Messages</span>",
+                       x=.325, y=.5, xref="paper", yref="paper", xanchor="center", yanchor="middle", showarrow=False,
+                       font=dict(size=21, color="#f8fafc"))
+    return fig
+
+
+# Proposition : commentaires statistiques générés en Python.
+def afficher_insights(prompts):
+    if prompts.empty:
+        return
+    mois = prompts.groupby(prompts["create_time"].dt.strftime("%Y-%m")).size()
+    heures = prompts["heure"].value_counts()
+    jours = prompts["create_time"].dt.dayofweek.value_counts()
+    noms_mois = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"]
+    noms_jours = ["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"]
+    pic = mois.idxmax(); y,m = map(int,pic.split("-")); h = int(heures.idxmax()); j = int(jours.idxmax())
+    total = len(prompts)
+    donnees = [
+        ("Pic mensuel", f"{noms_mois[m-1].capitalize()} {y}", f"<b>{nombre_fr(int(mois.max()))} prompts</b> sur ce mois, soit {100*mois.max()/total:.1f} % des prompts de la période.".replace(".", ",", 1), "pic", VIOLET),
+        ("Horaire le plus actif", f"{h:02d} h – {(h+1)%24:02d} h UTC", f"<b>{nombre_fr(int(heures.max()))} prompts</b> envoyés dans cette tranche horaire, toutes dates confondues.", "horloge", BLEU),
+        ("Jour le plus actif", noms_jours[j], f"<b>{nombre_fr(int(jours.max()))} prompts</b>, soit {100*jours.max()/total:.1f} % de l’activité utilisateur.".replace(".", ",", 1), "calendrier", CYAN),
+    ]
+    cartes = ''.join(f'<div class="insight-card" style="--accent:{couleur}"><div class="insight-top"><span class="insight-ico">{image_icone(icone,couleur,19)}</span>{titre}</div><div class="insight-number">{valeur}</div><div class="insight-copy">{commentaire}</div></div>' for titre,valeur,commentaire,icone,couleur in donnees)
+    st.html(f'<div class="insights-header"><div class="insights-title">{image_icone("ampoule",VIOLET)}Insights automatiques</div><div class="insights-filter">Calculés selon les filtres actifs</div></div><div class="insight-grid">{cartes}</div><div class="insight-note">Les indicateurs mesurent le volume de prompts et non la durée réelle d’utilisation.</div>')
+
+# 8. Les quatre pages d’analyse existantes
+
+if page == "Vue d’ensemble":
+    afficher_indicateurs(conversations, messages, prompts)
+    if messages.empty:
+        st.warning("Aucun résultat. Modifiez ou réinitialisez les filtres.")
+    else:
+        g1, g2 = st.columns([1.08, 1], gap="medium")
+        afficher_graphique(graphique_evolution(prompts), g1, "Évolution mensuelle", "evolution")
+        afficher_graphique(graphique_repartition(messages), g2, "Répartition des messages", "repartition", "anneau")
+        afficher_insights(prompts)
+
+elif page == "Analyse temporelle":
+    g1, g2 = st.columns(2)
+    heures = prompts["heure"].value_counts().reindex(range(24), fill_value=0)
+    jours = prompts["create_time"].dt.dayofweek.value_counts().reindex(range(7), fill_value=0)
+    noms = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+    f1 = graphique_barres(heures.index, heures.values) if not prompts.empty else None
+    if f1 is not None:
+        f1.update_xaxes(title="Heure (UTC)", dtick=3)
+        f1.update_yaxes(title="Prompts")
+    f2 = graphique_barres(noms, jours.values) if not prompts.empty else None
+    if f2 is not None:
+        f2.update_yaxes(title="Prompts")
+    afficher_graphique(f1, g1, "Activité horaire", "heures")
+    afficher_graphique(f2, g2, "Activité par jour de la semaine", "jours")
+
+elif page == "Analyse thématique":
+    g1, g2 = st.columns(2)
+    themes = conversations["categorie"].value_counts()
+    f1 = graphique_barres(themes.values, themes.index, horizontal=True) if not themes.empty else None
+    themes_msg = messages["categorie"].value_counts()
+    f2 = None
+    if not themes_msg.empty:
+        f2 = go.Figure(go.Pie(labels=themes_msg.index, values=themes_msg.values, hole=.62,
+                              marker=dict(colors=PALETTE), textinfo="percent", textposition="inside"))
+        f2.update_layout(showlegend=True, legend=dict(orientation="h", x=0, y=-.03, yanchor="top"))
+    afficher_graphique(f1, g1, "Thèmes des conversations", "themes")
+    afficher_graphique(f2, g2, "Messages par thématique", "thematiques", "anneau")
+
+elif page == "Analyse des prompts":
+    g1, g2 = st.columns(2)
+    avec_texte = prompts[prompts["nombre_mots"] > 0]
+    f1 = None
+    if not avec_texte.empty:
+        f1 = go.Figure(go.Histogram(x=avec_texte["nombre_mots"], nbinsx=50, marker_color=VIOLET))
+        f1.update_xaxes(title="Nombre de mots")
+        f1.update_yaxes(title="Prompts")
+    mots_exclus = ["les", "des", "une", "dans", "pour", "avec", "est", "que", "qui", "sur", "pas", "plus", "mon", "mes", "son", "ses", "vous", "nous", "moi", "toi", "cette", "cela", "mais", "donc", "tout", "comme", "être", "the", "and", "for", "you", "with", "this", "that", "are", "from", "have", "not", "can", "your", "par", "sont", "votre", "ces", "aux", "peut", "fait", "non"]
+    frequences = {}
+    for texte in prompts["texte"].fillna(""):
+        for mot in str(texte).lower().split():
+            mot = mot.strip(".,!?;:()[]")
+            if len(mot) > 2 and mot.isalpha() and mot not in mots_exclus:
+                frequences[mot] = frequences.get(mot, 0) + 1
+    df_mots = pd.DataFrame(list(frequences.items()), columns=["mot", "frequence"])
+    df_mots = df_mots.sort_values("frequence", ascending=False).head(15)
+    f2 = graphique_barres(df_mots["frequence"], df_mots["mot"], horizontal=True) if not df_mots.empty else None
+    afficher_graphique(f1, g1, "Longueur des prompts", "longueur")
+    afficher_graphique(f2, g2, "Les 15 mots les plus utilisés", "mots")
+
+with st.sidebar:
+    st.divider()
+    synthese = messages.groupby(["date", "categorie", "role"]).agg(
+        conversations=("conversation_id", "nunique"), messages=("message_id", "size")
+    ).reset_index()
+    synthese["role"] = synthese["role"].replace({"user":"Utilisateur", "assistant":"Assistant"})
+    synthese.columns = ["Date UTC", "Thématique", "Auteur", "Conversations distinctes", "Messages"]
+    zone_exports.download_button("Export CSV", data=synthese.to_csv(index=False, sep=";").encode("utf-8-sig"),
+        file_name="AI_Insight_demo.csv", mime="text/csv", icon=":material/download:")
+
+# DEBUT RAPPORT PDF AI INSIGHT
+def generer_rapport_pdf(conversations, messages, prompts, debut, fin):
+    """Génère un rapport PDF à partir de la sélection courante."""
+    from io import BytesIO
+    from textwrap import fill
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_pdf import PdfPages
+    import matplotlib.dates as mdates
+    import pandas as pd
+
+    violet = "#7655DB"
+    bleu = "#1FABC5"
+    fonce = "#17233B"
+    gris = "#475569"
+    jours_fr = ["Lundi", "Mardi", "Mercredi", "Jeudi",
+                "Vendredi", "Samedi", "Dimanche"]
+    mois_fr = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+               "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"]
+
+    def nb(n):
+        return f"{n:,}".replace(",", " ")
+
+    def decimal(n):
+        return f"{n:.1f}".replace(".", ",")
+
+    def page(titre, numero):
+        fig = Figure(figsize=(8.27, 11.69), facecolor="white")
+        bande = fig.add_axes([0, .88, 1, .12])
+        bande.set_facecolor(fonce)
+        bande.set_xticks([])
+        bande.set_yticks([])
+        for bord in bande.spines.values():
+            bord.set_visible(False)
+        bande.text(.07, .72, "AI Insight", fontsize=24,
+                   color="white", weight="bold", va="center")
+        bande.text(.07, .28, "Rapport de démonstration", fontsize=12,
+                   color="#C4B5FD", va="center")
+        fig.text(.07, .84, titre, fontsize=19, weight="bold", color=fonce)
+        fig.text(.07, .81, f"Période sélectionnée : {debut:%d/%m/%Y} – {fin:%d/%m/%Y} · UTC",
+                 fontsize=9, color=gris)
+        fig.text(.07, .035, "AI Insight  •  Démonstration  •  Données fictives", fontsize=8, color=gris)
+        fig.text(.93, .035, f"{numero} / 4", ha="right", fontsize=8, color=gris)
+        return fig
+
+    def axe(fig, position, titre):
+        ax = fig.add_axes(position)
+        ax.set_title(titre, loc="left", fontsize=12, weight="bold", color=fonce, pad=10)
+        ax.tick_params(labelsize=8, colors=gris)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.spines[["left", "bottom"]].set_color("#CBD5E1")
+        ax.set_axisbelow(True)
+        ax.grid(axis="y", color="#E2E8F0", linewidth=.7)
+        return ax
+
+    def sans_donnees(ax):
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.text(.5, .5, "Aucune donnée pour les filtres actifs.",
+                transform=ax.transAxes, ha="center", color=gris, fontsize=10)
+
+    def note(fig, titre, texte, y=.22):
+        fig.text(.07, y, titre, fontsize=12, color=violet, weight="bold", va="top")
+        fig.text(.07, y-.028, fill(texte, width=97), fontsize=10,
+                 color=fonce, va="top", linespacing=1.5)
+
+    # Calcul des indicateurs de la sélection courante
+    n_conv, n_msg, n_prompts = len(conversations), len(messages), len(prompts)
+    part = 100 * n_prompts / n_msg if n_msg else 0
+    moyenne = n_msg / n_conv if n_conv else 0
+    dates = pd.to_datetime(prompts["create_time"], utc=True, errors="coerce").dropna()
+    mensuel = dates.dt.strftime("%Y-%m").value_counts().sort_index()
+    heures = dates.dt.hour.value_counts().reindex(range(24), fill_value=0)
+    jours = dates.dt.dayofweek.value_counts().reindex(range(7), fill_value=0)
+    roles = messages["role"].value_counts().reindex(["user", "assistant"], fill_value=0)
+    conv_themes = conversations["categorie"].fillna("Autres").value_counts()
+    msg_themes = messages["categorie"].fillna("Autres").value_counts()
+    tailles = pd.to_numeric(prompts["nombre_mots"], errors="coerce").dropna()
+    tailles = tailles[tailles > 0]
+
+    memoire = BytesIO()
+    with PdfPages(memoire, metadata={"Title": "AI Insight – Rapport d’analyse",
+                                     "Author": "AI Insight"}) as pdf:
+
+        # PAGE 1 : Synthèse générale
+        fig = page("01  Synthèse générale", 1)
+        for i, (titre, valeur) in enumerate([
+            ("Conversations", nb(n_conv)), ("Messages", nb(n_msg)),
+            ("Messages / conversation", decimal(moyenne)), ("Part utilisateur", decimal(part) + " %")
+        ]):
+            x = .07 + i * .225
+            fig.text(x, .765, titre, fontsize=8.5, color=gris)
+            fig.text(x, .724, valeur, fontsize=21, color=violet, weight="bold")
+        ax = axe(fig, [.12, .43, .82, .22], "Évolution mensuelle des prompts")
+        if mensuel.empty:
+            sans_donnees(ax)
+            pic = "Aucun prompt daté dans la sélection."
+        else:
+            index = pd.to_datetime(mensuel.index, format="%Y-%m")
+            calendrier = pd.date_range(index.min(), index.max(), freq="MS")
+            serie = pd.Series(mensuel.to_numpy(), index=index).reindex(calendrier, fill_value=0)
+            ax.plot(serie.index, serie.values, color=violet, linewidth=2)
+            ax.fill_between(serie.index, serie.values, color=violet, alpha=.19)
+            ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=2, maxticks=6))
+            ax.xaxis.set_major_formatter(mdates.DateFormatter("%m/%Y"))
+            ax.set_ylabel("Prompts")
+            ax.set_ylim(bottom=0)
+            premier = mensuel.idxmax()
+            an, mois = map(int, premier.split("-"))
+            pic = (f"Votre pic mensuel correspond à {mois_fr[mois-1]} {an}, "
+                   f"avec {nb(int(mensuel.max()))} prompts, soit "
+                   f"{decimal(100 * mensuel.max() / len(dates))} % des prompts datés de la sélection.")
+        ax = axe(fig, [.12, .22, .82, .135], "Répartition des messages par auteur")
+        if roles.sum():
+            ax.barh(["Utilisateur", "Assistant"], roles.values, color=[bleu, violet], height=.5)
+            ax.set_xlabel("Nombre de messages", fontsize=9)
+        else:
+            sans_donnees(ax)
+        note(fig, "Ce que révèlent vos données",
+             f"La sélection contient {nb(n_conv)} conversations et {nb(n_msg)} messages. "
+             f"{pic}", .155)
+        pdf.savefig(fig)
+
+        # PAGE 2 : Analyse temporelle
+        fig = page("02  Analyse temporelle", 2)
+        ax = axe(fig, [.12, .54, .82, .20], "Activité selon l’heure de la journée (UTC)")
+        if not dates.empty:
+            ax.bar(heures.index, heures.values, color=violet, width=.75)
+            ax.set_xticks(range(0, 24, 3))
+            ax.set_ylabel("Prompts")
+        else:
+            sans_donnees(ax)
+        ax = axe(fig, [.12, .28, .82, .18], "Activité selon le jour de la semaine")
+        if not dates.empty:
+            ax.bar(["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"], jours.values, color=bleu)
+            ax.set_ylabel("Prompts")
+            h = int(heures.idxmax())
+            j = int(jours.idxmax())
+            activite = dates.dt.date.value_counts()
+            texte = (f"Votre tranche horaire la plus active est {h:02d} h – {(h+1)%24:02d} h UTC "
+                     f"({nb(int(heures.max()))} prompts). Le {jours_fr[j].lower()} "
+                     f"concentre le plus de prompts ({nb(int(jours.max()))}). "
+                     f"Vous envoyez en moyenne {decimal(len(dates)/len(activite))} prompts par jour actif.")
+        else:
+            sans_donnees(ax)
+            texte = "Aucun prompt daté : impossible d’identifier une période privilégiée."
+        note(fig, "Interprétation", texte, .21)
+        note(fig, "Recommandation", "Comparez des périodes de même durée et tenez compte du fuseau UTC "
+             "pour mieux comprendre votre rythme. Les horodatages ne mesurent pas la durée réelle d’utilisation.", .108)
+        pdf.savefig(fig)
+
+        # PAGE 3 : Analyse thématique
+        fig = page("03  Analyse thématique", 3)
+        for position, serie, titre, couleur in [
+            ([.36, .51, .58, .23], conv_themes, "Conversations par thématique", violet),
+            ([.36, .245, .58, .20], msg_themes, "Messages par thématique", bleu)
+        ]:
+            ax = axe(fig, position, titre)
+            if serie.empty:
+                sans_donnees(ax)
+            else:
+                valeurs = serie.head(7).sort_values()
+                ax.barh(valeurs.index, valeurs.values, color=couleur, height=.65)
+                ax.set_xlabel("Nombre", fontsize=8)
+        if conv_themes.empty:
+            texte = "Aucune conversation à classer pour cette sélection."
+            reco = "Élargissez les filtres pour analyser les sujets abordés."
+        else:
+            theme = str(conv_themes.idxmax())
+            texte = (f"La catégorie la plus représentée est « {theme} », avec "
+                     f"{nb(int(conv_themes.max()))} conversations "
+                     f"({decimal(100*conv_themes.max()/conv_themes.sum())} %). "
+                     "Les catégories résultent d’une classification par mots-clés.")
+            if conv_themes.get("Autres", 0) > .3 * conv_themes.sum():
+                reco = "La catégorie « Autres » est importante : affiner les mots-clés de classement "
+                reco += "permettrait de mieux distinguer vos usages."
+            else:
+                reco = "Comparez régulièrement la répartition des thèmes pour observer l’évolution de vos usages."
+        note(fig, "Interprétation", texte, .18)
+        note(fig, "Recommandation", reco, .095)
+        pdf.savefig(fig)
+
+        # PAGE 4 : Analyse des prompts
+        fig = page("04  Analyse des prompts", 4)
+        ax = axe(fig, [.12, .49, .82, .25], "Distribution de la longueur des prompts textuels")
+        if tailles.empty:
+            sans_donnees(ax)
+            texte = "Aucun prompt textuel exploitable dans la sélection."
+            reco = "Sélectionnez une période contenant des prompts textuels."
+        else:
+            # Classes explicites : les prompts très longs restent inclus.
+            bornes = [0, 10, 25, 50, 100, 250, float("inf")]
+            etiquettes = ["1–10", "11–25", "26–50", "51–100", "101–250", "251+"]
+            classes = pd.cut(tailles, bins=bornes, labels=etiquettes)
+            ax.bar(etiquettes, classes.value_counts(sort=False).values, color=violet)
+            ax.set_xlabel("Nombre de mots par prompt", fontsize=9)
+            ax.set_ylabel("Prompts")
+            mediane = tailles.median()
+            texte = (f"Sur {nb(len(tailles))} prompts textuels, la longueur médiane est "
+                     f"de {decimal(mediane)} mots et la moyenne de {decimal(tailles.mean())} mots. "
+                     "La médiane résume la longueur typique sans être trop influencée par les demandes très longues.")
+            reco = ("Si vos demandes sont complexes, précisez le contexte, l’objectif et le format souhaité. "
+                    "Une demande courte peut également être suffisante : la longueur seule ne mesure pas sa qualité.")
+        note(fig, "Interprétation", texte, .41)
+        note(fig, "Recommandation", reco, .29)
+        note(fig, "Limites et confidentialité",
+             "Les résultats dépendent des données simulées et des filtres sélectionnés. "
+             "Les durées réelles et la qualité des réponses ne sont pas mesurées. "
+             "Les contenus des prompts, titres de conversations et mots personnels ne sont pas reproduits.", .16)
+        pdf.savefig(fig)
+
+    return memoire.getvalue()
+
+
+# Export PDF dans le menu commun
+with zone_exports:
+    if st.button("Préparer le rapport PDF", key="prepare_rapport_pdf",
+                 icon=":material/picture_as_pdf:", width="stretch"):
+        try:
+            with st.spinner("Génération du rapport…"):
+                rapport_pdf = generer_rapport_pdf(
+                    conversations, messages, prompts, debut, fin
+                )
+
+            st.download_button(
+                "Télécharger le rapport PDF",
+                data=rapport_pdf,
+                file_name="AI_Insight_Rapport.pdf",
+                mime="application/pdf",
+                key="telecharger_rapport_pdf",
+                icon=":material/download:",
+                width="stretch"
+            )
+        except ModuleNotFoundError as erreur:
+            if erreur.name == "matplotlib":
+                st.error("Le module Matplotlib est nécessaire pour le rapport PDF.")
+            else:
+                raise
+# FIN RAPPORT PDF AI INSIGHT
+
+st.sidebar.caption("Projet étudiant · Université de Strasbourg")

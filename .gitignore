@@ -1,0 +1,10 @@
+data/
+*.json
+*.zip
+*.csv
+*.pdf
+*.ipynb
+.env*
+.streamlit/secrets.toml
+.venv/
+__pycache__/
