@@ -96,7 +96,7 @@ def exemple():
 
 @st.cache_data(show_spinner=False)
 def donnees_demo():
-    # Version 1.4 du comptage des mots.
+    # Version 1.5 avec les conversations de démonstration.
     return preparer_donnees(exemple())
 
 
@@ -187,8 +187,77 @@ def lire_export(fichiers):
             yield from lire_liste(fichier)
 
 
+def horodatage(valeur):
+    if isinstance(valeur, (int, float)) and 0 < valeur < 4102444800:
+        return float(valeur)
+    return None
+
+
+def fil_visible(conv):
+    """Suivre le chemin de la dernière réponse pour exclure les variantes régénérées."""
+    noeuds = conv["mapping"]
+    cle = conv.get("current_node")
+    chemin = []
+    vus = set()
+    while isinstance(cle, str) and cle in noeuds and cle not in vus:
+        vus.add(cle)
+        noeud = noeuds[cle]
+        if not isinstance(noeud, dict):
+            break
+        chemin.append(noeud)
+        cle = noeud.get("parent")
+    chemin.reverse()
+    if not chemin:
+        # Certains exports ne décrivent pas de branche active.
+        chemin = [n for n in noeuds.values() if isinstance(n, dict)]
+        def date_noeud(n):
+            msg = n.get("message")
+            return (horodatage(msg.get("create_time")) or 0) if isinstance(msg, dict) else 0
+        chemin.sort(key=date_noeud)
+
+    fil = []
+    for noeud in chemin:
+        msg = noeud.get("message")
+        if not isinstance(msg, dict):
+            continue
+        auteur = msg.get("author")
+        role = auteur.get("role") if isinstance(auteur, dict) else None
+        meta = msg.get("metadata")
+        if role not in ("user", "assistant") or (isinstance(meta, dict) and meta.get("is_visually_hidden_from_conversation")):
+            continue
+        if msg.get("recipient") not in (None, "all") or msg.get("channel") in ("analysis", "commentary"):
+            continue
+        contenu = msg.get("content")
+        if not isinstance(contenu, dict):
+            continue
+        genre = contenu.get("content_type", "text")
+        if genre not in ("text", "multimodal_text", "code", "image_asset_pointer", "audio_transcription"):
+            continue
+        morceaux = []
+        parties = contenu.get("parts")
+        if isinstance(parties, list):
+            for partie in parties:
+                if isinstance(partie, str):
+                    morceaux.append(partie)
+                elif isinstance(partie, dict):
+                    if partie.get("content_type") in ("text", "audio_transcription") and isinstance(partie.get("text"), str):
+                        morceaux.append(partie["text"])
+                    else:
+                        morceaux.append("[Pièce jointe non reproduite]")
+        if not morceaux and isinstance(contenu.get("text"), str):
+            morceaux.append(contenu["text"])
+        if not morceaux and genre=="image_asset_pointer":
+            morceaux.append("[Image non reproduite]")
+        texte = "\n".join(morceaux).strip()
+        if texte:
+            fil.append((role, horodatage(msg.get("create_time")), texte))
+    return fil
+
+
 def preparer_donnees(conversations_importees):
-    # Seuls les champs utilisés par les analyses sont conservés.
+    # Conserver les fils pour la session, séparément des statistiques.
+    archives = {}
+    taille_fils = 0
     themes = {}
     lignes = []
     caracteres = 0
@@ -197,7 +266,15 @@ def preparer_donnees(conversations_importees):
         noeuds = conv.get("mapping")
         if not isinstance(cid, str) or not cid or not isinstance(noeuds, dict):
             raise ErreurImport("Format non reconnu. Sélectionne uniquement les JSON de conversations ChatGPT.")
-        themes[cid] = classifier_theme(conv.get("title") or "")
+        titre = conv.get("title")
+        titre = " ".join(titre.split())[:400] if isinstance(titre, str) else ""
+        themes[cid] = classifier_theme(titre)
+        fil = fil_visible(conv)
+        taille_fils += sum(len(texte) for _,_,texte in fil)
+        if taille_fils > 80 * MIO:
+            raise ErreurImport("Trop de texte pour cette session. Sélectionne moins de fichiers JSON.")
+        if cid not in archives or len(fil) > len(archives[cid][2]):
+            archives[cid] = (titre or "Sans titre", horodatage(conv.get("create_time")), fil)
         if len(themes) > 30000:
             raise ErreurImport("Import trop volumineux. Utilise moins de fichiers JSON.")
         for cle, noeud in noeuds.items():
@@ -235,6 +312,9 @@ def preparer_donnees(conversations_importees):
     df_msg["nombre_mots"] = df_msg["texte"].map(lambda texte: sum(1 for _ in motif.finditer(texte)))
     df_msg["categorie"] = df_msg["conversation_id"].map(themes)
     df_conv = df_msg[["conversation_id", "categorie"]].drop_duplicates()
+    df_conv = df_conv.copy()
+    for i, colonne in enumerate(["titre", "creation", "fil"]):
+        df_conv[colonne] = df_conv["conversation_id"].map(lambda cid: archives[cid][i])
     return df_conv, df_msg
 
 
@@ -432,13 +512,14 @@ PAGES = {
     "Vue d’ensemble": ":material/dashboard:",
     "Analyse temporelle": ":material/schedule:",
     "Analyse thématique": ":material/sell:",
-    "Analyse des prompts": ":material/chat_bubble_outline:"
+    "Analyse des prompts": ":material/chat_bubble_outline:",
+    "Mes conversations": ":material/forum:"
 }
 if "page" not in st.session_state or st.session_state.page not in PAGES:
     st.session_state.page = "Vue d’ensemble"
 
 with st.sidebar:
-    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.4</div>')
+    st.html('<div class="sidebar-heading">Espace analytique</div><div class="sidebar-version">Version 1.5</div>')
     for i, (nom, icone) in enumerate(PAGES.items()):
         if st.button(nom, icon=icone, key=f"nav_{i}",
                      type="primary" if st.session_state.page == nom else "secondary", width="stretch"):
@@ -487,7 +568,7 @@ importe = "analyse_importee" in st.session_state
 with st.sidebar:
     st.caption("Export importé · Session en cours" if importe else "Démonstration · Données fictives")
     with st.expander("Importer un export ChatGPT", icon=":material/upload_file:"):
-        st.caption("Les fichiers sont envoyés au serveur Streamlit dès la sélection. Privilégie des JSON anonymisés. Un ZIP peut contenir d’autres informations privées.")
+        st.caption("Les fichiers sont envoyés au serveur Streamlit dès la sélection. Les titres et les textes des échanges sont chargés en mémoire pour la recherche et le PDF. Privilégie des JSON anonymisés. Un ZIP peut contenir d’autres informations privées.")
         fichiers = st.file_uploader(
             "Un ZIP ou plusieurs JSON", type=["json", "zip"], accept_multiple_files=True,
             key=f"fichiers_{st.session_state.get('numero_import', 0)}"
@@ -515,6 +596,251 @@ else:
     df_conversations, df_messages = donnees_demo()
 
 afficher_entete()
+
+# PDF distinct du rapport statistique. Le contenu reste du texte, jamais du HTML exécuté.
+def unite(n, mot="message"):
+    return f"{nombre_fr(int(n))} {mot}" + ("s" if n > 1 else "")
+
+
+def pdf_conversation(titre, fil, fuseau, demo=False):
+    from io import BytesIO
+    from reportlab.pdfgen.canvas import Canvas
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.colors import HexColor
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from matplotlib import get_data_path
+
+    polices = Path(get_data_path()) / "fonts" / "ttf"
+    for nom, fichier in [("AIRegular", "DejaVuSans.ttf"), ("AIBold", "DejaVuSans-Bold.ttf")]:
+        if nom not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont(nom, str(polices / fichier)))
+    symboles = pdfmetrics.getFont("AIRegular").face.charWidths
+    def nettoyer(texte):
+        # Rendre les caractères non couverts par la police sous forme de code Unicode.
+        texte = texte.replace("\r\n","\n").replace("\r","\n").expandtabs(4)
+        return "".join(c if c=="\n" or (ord(c) in symboles and ord(c)>=32)
+                       else f"[U+{ord(c):04X}]" for c in texte if ord(c)>=32 or c=="\n")
+
+    def couper(texte, largeur, police, taille):
+        # Éviter la coupure des mots, sauf pour une URL ou un identifiant très long.
+        largeurs = pdfmetrics.getFont(police).face.charWidths
+        for ligne in nettoyer(texte).split("\n"):
+            if not ligne.strip():
+                yield ""
+                continue
+            debut = 0
+            while debut < len(ligne):
+                largeur_ligne = 0
+                espace = debut
+                pos = debut
+                while pos < len(ligne):
+                    largeur_ligne += largeurs.get(ord(ligne[pos]),1000)*taille/1000
+                    if largeur_ligne > largeur:
+                        break
+                    if ligne[pos] == " ":
+                        espace = pos+1
+                    pos += 1
+                if pos < len(ligne) and espace > debut:
+                    pos = espace
+                pos = max(pos, debut+1)
+                yield ligne[debut:pos].rstrip()
+                debut = pos
+
+    sortie = BytesIO()
+    largeur, hauteur = A4
+    doc = Canvas(sortie, pagesize=A4, pageCompression=1)
+    doc.setTitle("AI Insight · Conversation")
+    doc.setAuthor("AI Insight")
+    nuit, gris = "#17233B", "#53637E"
+    def ecrire(x,y,texte,taille=10,couleur=nuit,gras=False,droite=False):
+        doc.setFillColor(HexColor(couleur))
+        doc.setFont("AIBold" if gras else "AIRegular",taille)
+        (doc.drawRightString if droite else doc.drawString)(x,y,texte)
+
+    def nouvelle_page():
+        if doc.getPageNumber() > 800:
+            raise ValueError("Conversation trop volumineuse")
+        doc.setFillColor(HexColor(nuit))
+        doc.rect(0, hauteur-67, largeur, 67, stroke=0, fill=1)
+        ecrire(38,hauteur-42,"AI Insight",18,"#FFFFFF",True)
+        ecrire(largeur-38,hauteur-40,"Conversation fictive" if demo else "Conversation personnelle",10,"#DAD8FC",True,True)
+        doc.setStrokeColor(HexColor("#D7DFF0"))
+        doc.line(38,45,largeur-38,45)
+        ecrire(38,27,"Échange extrait de ChatGPT  ·  "+fuseau,8,gris)
+        ecrire(largeur-38,27,f"Page {doc.getPageNumber()}",8,gris,droite=True)
+        return hauteur-94
+
+    y = nouvelle_page()
+    for ligne in couper(titre,largeur-76,"AIBold",15):
+        if y < 84:
+            doc.showPage()
+            y = nouvelle_page()
+        ecrire(38,y,ligne,15,nuit,True)
+        y -= 20
+    if y < 94:
+        doc.showPage()
+        y = nouvelle_page()
+    ecrire(38,y-2,unite(len(fil))+"  ·  Texte du fil sélectionné  ·  Pièces jointes exclues",9,gris)
+    y -= 28
+    for role, instant, texte in fil:
+        humain = role == "user"
+        accent = "#6542BD" if humain else "#08768A"
+        fond = "#F2EFFE" if humain else "#EDF7F9"
+        auteur = "Vous" if humain else "Assistant"
+        date = date_affichee(instant, fuseau)
+        lignes = iter(couper(texte,largeur-108,"AIRegular",10))
+        premiere = next(lignes, None)
+        suite = False
+        while premiere is not None:
+            if y < 126:
+                doc.showPage()
+                y = nouvelle_page()
+            capacite = max(1, int((y-60-38)/14))
+            bloc = [premiere]
+            for _ in range(capacite-1):
+                ligne = next(lignes,None)
+                if ligne is None:
+                    break
+                bloc.append(ligne)
+            bas = y - 35 - 14*len(bloc)
+            doc.setFillColor(HexColor(fond))
+            doc.roundRect(38,bas,largeur-76,y-bas,7,stroke=0,fill=1)
+            doc.setFillColor(HexColor(accent))
+            doc.roundRect(38,bas+5,3,y-bas-10,1.5,stroke=0,fill=1)
+            ecrire(53,y-17,auteur + (" · suite" if suite else ""),10,accent,True)
+            ecrire(largeur-53,y-17,date,8,gris,droite=True)
+            for i, ligne in enumerate(bloc):
+                ecrire(53,y-34-i*14,ligne)
+            y = bas-10
+            suite = True
+            premiere = next(lignes,None)
+    doc.save()
+    return sortie.getvalue()
+
+
+def date_affichee(instant, fuseau):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    if instant is None or pd.isna(instant):
+        return "Date non précisée"
+    return datetime.fromtimestamp(instant, ZoneInfo(fuseau)).strftime("%d/%m/%Y · %H:%M")
+
+
+def cle_recherche(texte):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", texte.casefold())
+                   if not unicodedata.combining(c))
+
+
+def retrouver_fils(conversations, jour, recherche, fuseau):
+    from datetime import datetime, time, timedelta
+    from zoneinfo import ZoneInfo
+    if jour:
+        zone = ZoneInfo(fuseau)
+        debut = datetime.combine(jour, time.min, tzinfo=zone).timestamp()
+        fin = datetime.combine(jour + timedelta(days=1), time.min, tzinfo=zone).timestamp()
+    terme = cle_recherche(recherche.strip())
+    resultats = []
+    for ligne in conversations.itertuples(index=False):
+        if not ligne.fil or (terme and terme not in cle_recherche(ligne.titre)):
+            continue
+        dates = [d for _, d, _ in ligne.fil if d is not None]
+        if pd.notna(ligne.creation):
+            dates.append(ligne.creation)
+        if jour:
+            dates = [d for d in dates if debut <= d < fin]
+            if not dates:
+                continue
+        resultats.append((max(dates,default=0), ligne))
+    return sorted(resultats, key=lambda paire: paire[0], reverse=True)
+
+
+def mes_conversations(conversations, demo):
+    from html import escape
+    from hashlib import sha256
+    source = st.session_state.get("numero_import",0)
+    version = st.session_state.get("recherche_version",0)
+    prefixe = f"cherche_{source}_{version}"
+    st.html(f'<div class="section-head"><div><div class="section-name">Mes conversations</div>'
+            f'<div class="section-period">{"Données fictives · Importez un export ChatGPT pour retrouver vos échanges." if demo else "Export de la session · Le PDF contient le texte de la conversation choisie."}</div></div></div>')
+    with st.container(key="chart_recherche", border=True):
+        st.html(f'<div class="chart-heading">{image_icone("calendrier", VIOLET)}Retrouver une conversation</div>')
+        a,b,c = st.columns([1.05,1.5,1.0], gap="medium")
+        jour = a.date_input("Date de l’échange", value=None, format="DD/MM/YYYY",
+                           key=prefixe+"_jour", min_value=pd.Timestamp("1970-01-01").date(),
+                           max_value=pd.Timestamp("2100-01-01").date())
+        recherche = b.text_input("Mot du titre", placeholder="Ex. Python, entretien…", key=prefixe+"_mot",max_chars=120)
+        fuseau = c.selectbox("Fuseau horaire", ["Europe/Paris","UTC"], key=prefixe+"_zone")
+        def effacer_recherche():
+            st.session_state.recherche_version = version + 1
+        st.caption("Sans date, tous les jours sont inclus. Une date retrouve les fils créés ou actifs ce jour-là.")
+        resultats = retrouver_fils(conversations, jour, recherche, fuseau)
+        if jour or recherche:
+            st.button("Effacer la recherche", icon=":material/restart_alt:", key=prefixe+"_reset",on_click=effacer_recherche)
+        if not resultats:
+            st.info("Aucune conversation ne correspond. Essayez une autre date ou retirez le mot du titre.")
+            return
+        recherche_id = sha256(str((prefixe,jour,recherche,fuseau)).encode()).hexdigest()[:16]
+        def libelle(i):
+            if i is None:
+                return ""
+            date, ligne = resultats[i]
+            return f"{date_affichee(date or None, fuseau)}  ·  {ligne.titre[:105]}  ·  {unite(len(ligne.fil))}  ·  n° {i+1}"
+        choix = st.selectbox(unite(len(resultats),"conversation")+" trouvée"+("s" if len(resultats)>1 else ""),
+                             range(len(resultats)), index=0 if demo else None, format_func=libelle,
+                             placeholder="Choisir une conversation à prévisualiser", key="fil_"+recherche_id)
+    if choix is None:
+        return
+    _, ligne = resultats[choix]
+    fil = ligne.fil
+    ident = f"{recherche_id}_{choix}"
+    with st.container(key="chart_apercu_fil", border=True):
+        entete, action = st.columns([1.7,1],vertical_alignment="center")
+        entete.html(f'<div class="chart-heading">{image_icone("conversations", CYAN)}'
+                    f'<div style="overflow-wrap:anywhere;min-width:0">{escape(ligne.titre)}</div></div>')
+        entete.caption(f"{unite(len(fil))} · {fuseau} · Fil entier, toutes dates confondues")
+        if not demo:
+            st.caption("Le PDF personnel inclut les messages visibles et les réponses textuelles. Les pièces jointes sont exclues.")
+        if sum(len(t) for _,_,t in fil) <= 2000000 and len(fil)<=6000:
+            try:
+                document = pdf_conversation(ligne.titre,fil,fuseau,demo)
+            except (ValueError, OverflowError, UnicodeError):
+                action.warning("Ce fil dépasse la capacité du PDF. La prévisualisation reste disponible.")
+            else:
+                horodate = next((d for _,d,_ in fil if d is not None), None)
+                date_nom = date_affichee(horodate,fuseau)[:10].replace("/","-") if horodate else "sans-date"
+                action.download_button("Télécharger en PDF", data=document, mime="application/pdf",
+                    file_name=f"AI-Insight-{date_nom}-{choix+1}.pdf",type="primary",icon=":material/download:",
+                    key="pdf_fil_"+ident, on_click="ignore", width="stretch")
+        else:
+            action.warning("Fil trop volumineux pour un seul PDF. La prévisualisation reste disponible.")
+        page_fil = 1
+        if len(fil)>20:
+            nombre_pages = (len(fil)+19)//20
+            page_fil = st.number_input(f"Page de l’aperçu sur {nombre_pages} · 20 messages par page",
+                min_value=1, max_value=nombre_pages, step=1, key="page_fil_"+ident)
+        for role, instant, texte in fil[(page_fil-1)*20:page_fil*20]:
+            accent = VIOLET if role == "user" else CYAN
+            auteur_fil = "Vous" if role == "user" else "Assistant"
+            st.html(f'<div style="border-left:3px solid {accent};background:#101B3070;padding:13px 16px;border-radius:6px 12px 12px 6px">'
+                    f'<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap">'
+                    f'<b style="color:{accent}">{auteur_fil}</b><span style="font-size:12px;color:#AFBED8">{date_affichee(instant,fuseau)}</span></div>'
+                    f'<div style="white-space:pre-wrap;overflow-wrap:anywhere;color:#EEF3FC;font-size:15px;margin-top:8px;line-height:1.55">{escape(texte)}</div></div>')
+
+
+if page == "Mes conversations":
+    if "fil" not in df_conversations.columns:
+        st.info("Pour inclure les réponses dans les PDF, réimportez votre export avec cette version.")
+        st.stop()
+    # Conserver les filtres des analyses pendant la consultation du fil.
+    for nom in ("periode", "themes", "auteurs"):
+        cle = f"{nom}_{st.session_state.get('revision_filtres',0)}"
+        if cle in st.session_state:
+            st.session_state[cle] = st.session_state[cle]
+    mes_conversations(df_conversations, not importe)
+    st.stop()
+
 
 # 6. Filtres dynamiques
 
@@ -671,10 +997,6 @@ def intervalle(date, pas, debut, fin):
         dernier = date
     a, b = max(debut, date.date()), min(fin, dernier.date())
     return f"{a:%d/%m/%Y}" if a == b else f"{a:%d/%m/%Y} – {b:%d/%m/%Y}"
-
-
-def unite(n, mot="message"):
-    return f"{nombre_fr(int(n))} {mot}" + ("s" if n > 1 else "")
 
 
 def resume_creneau(grille):

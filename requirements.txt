@@ -2,3 +2,4 @@ streamlit>=1.51,<2
 pandas>=2.2.3,<3
 plotly>=6,<8
 matplotlib>=3.9,<4
+reportlab>=4.2,<5

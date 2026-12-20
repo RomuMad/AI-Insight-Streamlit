@@ -8,6 +8,13 @@ Dès la sélection, Streamlit reçoit les fichiers sur son serveur. Préférer d
 
 L’application lit les listes JSON ChatGPT comportant un identifiant et un champ `mapping`. Elle compte les messages utilisateur et assistant datés, toutes branches incluses, en dédupliquant les identifiants. Les éléments sans date exploitable sont ignorés. Dans le ZIP, seuls `conversations.json` et les fichiers de conversations numérotés sont analysés. Les limites sont de 200 Mo envoyés, 50 fichiers JSON, 300 Mo de JSON décompressés, 30 000 conversations et 150 000 messages avant déduplication. Les très longues conversations et les textes dépassant 25 millions de caractères au total peuvent nécessiter un traitement local par lots.
 
+## Mes conversations
+Un export ou la démo peut être exploré par date de création ou d’activité et par mot du titre, sans distinction de casse ou d’accents. Laisser la date vide pour afficher tous les jours. Le fuseau Europe/Paris est proposé par défaut, avec l’option UTC. Les quatre vues statistiques restent en UTC. Les filtres des statistiques ne coupent pas la conversation.
+
+Choisir un résultat pour prévisualiser le fil, puis **Télécharger en PDF**. L’aperçu présente 20 messages par page. Le PDF individuel reprend le titre, les dates, les questions et les réponses textuelles sur l’ensemble de la discussion. Il est distinct du rapport statistique. Les messages techniques, les pièces jointes et les anciennes variantes hors branche active ne sont pas reproduits. En l’absence de branche active identifiable, les messages visibles sont triés chronologiquement et peuvent inclure des variantes. Le texte est rendu sans exécuter le HTML, le code ni les liens. Les caractères absents de la police PDF sont signalés par leur code Unicode.
+
+Les titres et textes sont transmis au serveur Streamlit et utilisés en mémoire dans la session. Choisir une conversation prépare un fichier personnel qui peut contenir des informations sensibles. Ne pas partager le lien de téléchargement ni le PDF sans en vérifier le contenu. Préférer un lancement local pour les échanges confidentiels. Pour changer de source, utiliser **Effacer et revenir à la démo**. Le texte de la session est limité à 80 Mio de caractères pour les fils. Le PDF individuel est limité à 2 millions de caractères, 6 000 messages et 800 pages.
+
 ## Lancer la démonstration
 Avec Python 3.12, depuis le dossier contenant le fichier app.py, exécuter les deux commandes suivantes.
 ```bash
@@ -19,7 +26,7 @@ python -m streamlit run app.py
 1. Décompresser l’archive et envoyer les fichiers à la racine d’un dépôt GitHub. Conserver le dossier .streamlit pour le thème sombre.
 2. Sur https://share.streamlit.io/, relier GitHub et choisir « Create app » puis « Yup, I have an app ».
 3. Choisir le dépôt et la branche qui contient les fichiers. Utiliser app.py comme point d’entrée et Python 3.12 dans les paramètres avancés. Cliquer sur « Deploy ».
-4. Vérifier les quatre pages et les exports, puis ouvrir le lien dans une fenêtre privée pour tester l’accès du destinataire.
+4. Vérifier les cinq pages et les exports, puis ouvrir le lien dans une fenêtre privée pour tester l’accès du destinataire.
 
 ## Lire les résultats
 Les dates et heures sont en UTC. Les indicateurs reposent sur les messages filtrés. Un prompt est un message utilisateur. Le filtre Assistant seul donne donc zéro prompt. Les thèmes sont classés par mots-clés dans les titres. Le CSV compte les conversations distinctes par jour, thème et auteur. Une même conversation peut figurer dans plusieurs groupes. Le rapport PDF présente les totaux de la sélection.
@@ -37,7 +44,7 @@ Les pourcentages utilisent comme dénominateur le total des conversations ou le 
 ## Analyse des prompts
 Seuls les messages utilisateur contenant au moins un mot sont retenus pour cette vue et la page 4 du rapport. Le filtre Assistant seul ne fournit donc aucun prompt. Les longueurs comptent les suites de lettres ou de chiffres, en conservant les apostrophes et traits d’union internes. La ponctuation isolée est exclue.
 
-Le premier graphique affiche les effectifs ou la part des prompts de chaque tranche. Le classement du vocabulaire compte les répétitions en mode **Occurrences**, ou une présence par demande en mode **Prompts**. Il retient jusqu’à 15 termes alphabétiques, sans distinction de casse, après exclusion de mots courants et des termes de moins de 3 ou plus de 45 lettres, sauf IA et AI. Les apostrophes et traits d’union séparent ici les termes. Sur un export personnel, le classement est masqué par défaut. Les mots et textes privés ne figurent pas dans le PDF ni le CSV.
+Le premier graphique affiche les effectifs ou la part des prompts de chaque tranche. Le classement du vocabulaire compte les répétitions en mode **Occurrences**, ou une présence par demande en mode **Prompts**. Il retient jusqu’à 15 termes alphabétiques, sans distinction de casse, après exclusion de mots courants et des termes de moins de 3 ou plus de 45 lettres, sauf IA et AI. Les apostrophes et traits d’union séparent ici les termes. Sur un export personnel, le classement est masqué par défaut. Les mots et textes privés ne figurent pas dans le rapport statistique ni le CSV.
 
 La courbe compare moyenne et médiane par jour jusqu’à 45 jours, puis par mois jusqu’à 1 096 jours, puis par année. Les périodes sans texte restent vides. Les écarts de longueur ne mesurent pas la qualité des demandes.
 
