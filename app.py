@@ -788,13 +788,14 @@ def afficher_application():
                        if not unicodedata.combining(c))
 
 
-    def retrouver_fils(conversations, jour, recherche, fuseau):
+    def retrouver_fils(conversations, du, au, recherche, fuseau):
         from datetime import datetime, time, timedelta
         from zoneinfo import ZoneInfo
-        if jour:
-            zone = ZoneInfo(fuseau)
-            debut = datetime.combine(jour, time.min, tzinfo=zone).timestamp()
-            fin = datetime.combine(jour + timedelta(days=1), time.min, tzinfo=zone).timestamp()
+        zone = ZoneInfo(fuseau)
+        debut = datetime.combine(du, time.min, tzinfo=zone).timestamp() if du else float("-inf")
+        # Minuit local du lendemain inclut toute la dernière journée, même au changement d’heure.
+        fin = (datetime.combine(au + timedelta(days=1), time.min, tzinfo=zone).timestamp()
+               if au else float("inf"))
         terme = cle_recherche(recherche.strip())
         resultats = []
         for ligne in conversations.itertuples(index=False):
@@ -803,7 +804,7 @@ def afficher_application():
             dates = [d for _, d, _ in ligne.fil if d is not None]
             if pd.notna(ligne.creation):
                 dates.append(ligne.creation)
-            if jour:
+            if du or au:
                 dates = [d for d in dates if debut <= d < fin]
                 if not dates:
                     continue
@@ -821,24 +822,30 @@ def afficher_application():
                 f'<div class="section-period">Export de la session · Le PDF contient le texte de la conversation choisie.</div></div></div>')
         with st.container(key="chart_recherche", border=True):
             st.html(f'<div class="chart-heading">{image_icone("calendrier", VIOLET)}Retrouver une conversation</div>')
-            a,b,c = st.columns([1.05,1.5,1.0], gap="medium")
-            jour = a.date_input("Date de l’échange", value=None, format="DD/MM/YYYY",
-                               key=prefixe+"_jour", min_value=pd.Timestamp("1970-01-01").date(),
-                               max_value=pd.Timestamp("2100-01-01").date())
+            a, d, b, c = st.columns([1, 1, 1.4, 1.1], gap="medium")
+            options_date = dict(value=None, format="DD/MM/YYYY",
+                                min_value=pd.Timestamp("1970-01-01").date(),
+                                max_value=pd.Timestamp("2100-01-01").date())
+            du = a.date_input("Date de début", key=prefixe+"_du", **options_date)
+            au = d.date_input("Date de fin", key=prefixe+"_au", **options_date)
             recherche = b.text_input("Mot du titre", placeholder="Ex. Python, entretien…", key=prefixe+"_mot", max_chars=120, type="search", live="300ms")
             fuseau = c.selectbox("Fuseau horaire", ["Europe/Paris","UTC"], key=prefixe+"_zone")
             def effacer_recherche():
                 st.session_state.recherche_version = version + 1
                 st.session_state.pop("conversation_active", None)
-            st.caption("Sans date, tous les jours sont inclus. Une date retrouve les fils créés ou actifs ce jour-là.")
-            resultats = retrouver_fils(conversations, jour, recherche, fuseau)
-            if jour or recherche:
+            st.caption("La liste inclut les conversations créées ou actives entre ces dates, "
+                       "premier et dernier jours compris. Vous pouvez laisser une date vide.")
+            if du or au or recherche:
                 st.button("Effacer la recherche", icon=":material/restart_alt:", key=prefixe+"_reset",on_click=effacer_recherche)
+            if du and au and du > au:
+                st.warning("La date de fin doit être égale ou postérieure à la date de début.")
+                return
+            resultats = retrouver_fils(conversations, du, au, recherche, fuseau)
             if not resultats:
                 st.session_state.pop("conversation_active", None)
-                st.info("Aucune conversation ne correspond. Essayez une autre date ou retirez le mot du titre.")
+                st.info("Aucune conversation ne correspond. Élargissez la période ou retirez le mot du titre.")
                 return
-            recherche_id = sha256(str((prefixe,jour,recherche,fuseau)).encode()).hexdigest()[:16]
+            recherche_id = sha256(str((prefixe,du,au,recherche,fuseau)).encode()).hexdigest()[:16]
             def libelle(i):
                 if i is None:
                     return ""
@@ -896,7 +903,7 @@ def afficher_application():
             st.info("Pour inclure les réponses dans les PDF, réimportez votre export avec cette version.")
             return
         # Conserver les filtres des analyses pendant la consultation du fil.
-        for nom in ("debut", "fin", "themes", "auteurs"):
+        for nom in ("debut", "fin", "themes", "auteurs", "conversations"):
             cle = f"{nom}_{st.session_state.get('revision_filtres',0)}"
             if cle in st.session_state:
                 st.session_state[cle] = st.session_state[cle]
@@ -928,11 +935,19 @@ def afficher_application():
         fin = st.date_input("Au", date_max, min_value=date_min, max_value=date_max,
                             format="DD/MM/YYYY", key=cle_fin, required=True,
                             on_change=ajuster_dates, args=(cle_fin, cle_debut))
-        titres = df_conversations.set_index("conversation_id")["titre"].to_dict()
+        dans_periode = df_messages["date"].between(debut, fin)
+        ids_periode = df_messages.loc[dans_periode, "conversation_id"].unique()
+        fils_periode = df_conversations[df_conversations["conversation_id"].isin(ids_periode)]
+        titres = fils_periode.set_index("conversation_id")["titre"].to_dict()
+        cle_selection = f"conversations_{revision}"
+        if cle_selection in st.session_state:
+            actifs = [cid for cid in st.session_state[cle_selection] if cid in titres]
+            if actifs != st.session_state[cle_selection]:
+                st.session_state[cle_selection] = actifs
         selection = st.multiselect(
             "Conversations", list(titres), placeholder="Toutes les conversations",
             format_func=lambda cid: f"{titres[cid]} · {cid[-8:]}",
-            key=f"conversations_{revision}",
+            key=cle_selection,
             help="Laissez vide pour tout analyser ou recherchez un ou plusieurs titres."
         )
         themes_selectionnes = st.multiselect("Thématiques", categories_disponibles,
@@ -942,7 +957,7 @@ def afficher_application():
                   width="stretch")
         zone_exports = st.sidebar.expander("Exporter les résultats", expanded=False)
 
-    messages = df_messages[df_messages["date"].between(debut, fin)]
+    messages = df_messages[dans_periode]
     if selection:
         messages = messages[messages["conversation_id"].isin(selection)]
     if themes_selectionnes:
