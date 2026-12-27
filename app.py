@@ -117,8 +117,8 @@ def lire_liste(flux):
 
 
 def lire_export(fichiers):
-    if not fichiers or len(fichiers) > 50 or sum(f.size for f in fichiers) > 200 * MIO:
-        raise ErreurImport("Sélectionne au maximum 50 fichiers et 200 Mo au total.")
+    if not fichiers or sum(f.size for f in fichiers) > 2048 * MIO:
+        raise ErreurImport("Sélectionne au maximum 2 Gio au total.")
     for fichier in fichiers:
         fichier.seek(0)
     if any(f.name.lower().endswith(".zip") for f in fichiers):
@@ -129,8 +129,8 @@ def lire_export(fichiers):
                        if not p.is_dir() and NOM_JSON.fullmatch(Path(p.filename).name)]
             if not parties:
                 raise ErreurImport("Aucun fichier conversations.json ou conversations-000.json dans ce ZIP.")
-            if len(parties) > 50 or sum(p.file_size for p in parties) > 300 * MIO:
-                raise ErreurImport("Le ZIP dépasse 50 fichiers de conversations ou 300 Mo de JSON décompressés.")
+            if sum(p.file_size for p in parties) > 2048 * MIO:
+                raise ErreurImport("Le ZIP dépasse 2 Gio de JSON décompressés.")
             for partie in parties:
                 if partie.flag_bits & 1 or partie.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                     raise ErreurImport("Extrais les JSON de ce ZIP sur ton ordinateur, puis importe-les ensemble.")
@@ -620,7 +620,7 @@ def selecteur_export():
         "Un ZIP ou plusieurs JSON", type=["json", "zip"], accept_multiple_files=True,
         key=cle, on_change=traiter_import, args=(cle,)
     )
-    st.caption("Sélectionnez toutes les parties JSON en une fois. Limite totale de 200 Mo.")
+    st.caption("Déposez le ZIP original OpenAI ou tous les JSON ensemble. Analyse automatique de toutes les conversations. Maximum 2 Gio au total et 2 Gio de JSON décompressés.")
 
 
 
@@ -928,6 +928,13 @@ def afficher_application():
         fin = st.date_input("Au", date_max, min_value=date_min, max_value=date_max,
                             format="DD/MM/YYYY", key=cle_fin, required=True,
                             on_change=ajuster_dates, args=(cle_fin, cle_debut))
+        titres = df_conversations.set_index("conversation_id")["titre"].to_dict()
+        selection = st.multiselect(
+            "Conversations", list(titres), placeholder="Toutes les conversations",
+            format_func=lambda cid: f"{titres[cid]} · {cid[-8:]}",
+            key=f"conversations_{revision}",
+            help="Laissez vide pour tout analyser ou recherchez un ou plusieurs titres."
+        )
         themes_selectionnes = st.multiselect("Thématiques", categories_disponibles,
                                             placeholder="Toutes les thématiques", key=f"themes_{revision}")
         auteur = st.selectbox("Auteurs", ["Tous", "Utilisateur", "Assistant"], key=f"auteurs_{revision}")
@@ -936,6 +943,8 @@ def afficher_application():
         zone_exports = st.sidebar.expander("Exporter les résultats", expanded=False)
 
     messages = df_messages[df_messages["date"].between(debut, fin)]
+    if selection:
+        messages = messages[messages["conversation_id"].isin(selection)]
     if themes_selectionnes:
         messages = messages[messages["categorie"].isin(themes_selectionnes)]
     if auteur != "Tous":
