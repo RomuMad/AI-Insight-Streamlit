@@ -1,4 +1,4 @@
-# Seuls les fichiers n?cessaires ? l?application et aux tests sont propos?s ? Git.
+# Fichiers publics du projet
 *
 !/.gitignore
 !/README.md
@@ -6,7 +6,5 @@
 !/app.py
 !/.streamlit/
 !/.streamlit/config.toml
-!/src/
-!/src/import_openai.py
 !/test_import_openai.py
 !/test_periode.py
