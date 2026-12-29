@@ -1,10 +1,12 @@
-data/
-*.json
-*.zip
-*.csv
-*.pdf
-*.ipynb
-.env*
-.streamlit/secrets.toml
-.venv/
-__pycache__/
+# Seuls les fichiers n?cessaires ? l?application et aux tests sont propos?s ? Git.
+*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/app.py
+!/.streamlit/
+!/.streamlit/config.toml
+!/src/
+!/src/import_openai.py
+!/test_import_openai.py
+!/test_periode.py
