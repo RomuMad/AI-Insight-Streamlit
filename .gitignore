@@ -1,0 +1,18 @@
+# Fichiers publics du projet
+*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/app.py
+!/.streamlit/
+!/.streamlit/config.toml
+!/test_import_openai.py
+!/test_periode.py
+!/requirements-notebook.txt
+!/notebooks/
+!/notebooks/01_exploration_donnees.ipynb
+!/src/
+!/src/import_openai.py
+!/src/data_processing.py
+!/exemples/
+!/exemples/conversations.json

@@ -1,0 +1,554 @@
+[
+  {
+    "conversation_id": "fictif-1",
+    "title": "Cours de statistique",
+    "create_time": 1767258000,
+    "update_time": 1767258060,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-1-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1767258000,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment calculer la moyenne de 2, 4 et 9 ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-1-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1767258060,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "La somme vaut 15. Divise par 3 pour obtenir 5."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-2",
+    "title": "Cuisine maison",
+    "create_time": 1767866400,
+    "update_time": 1767866460,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-2-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1767866400,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment préparer une soupe de carottes ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-2-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1767866460,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Fais cuire les carottes dans le bouillon et mixe le tout."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-3",
+    "title": "Apprendre Python",
+    "create_time": 1768474800,
+    "update_time": 1768474860,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-3-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1768474800,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment trier une liste sans la modifier ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-3-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1768474860,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Utilise sorted(liste) pour en obtenir une copie triée."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-4",
+    "title": "Entretien de stage",
+    "create_time": 1769083200,
+    "update_time": 1769083260,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-4-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1769083200,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment présenter un projet en entretien ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-4-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1769083260,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Présente le problème, ta démarche et le résultat obtenu."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-5",
+    "title": "Cours de statistique",
+    "create_time": 1769691600,
+    "update_time": 1769691660,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-5-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1769691600,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Quelle est la médiane de 2, 4 et 9 ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-5-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1769691660,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "La médiane est la valeur du milieu, donc 4."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-6",
+    "title": "Apprendre Python",
+    "create_time": 1770282000,
+    "update_time": 1770282060,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-6-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1770282000,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment compter les lignes avec pandas ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-6-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1770282060,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "La première valeur de df.shape donne le nombre de lignes."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-7",
+    "title": "Sport et marche",
+    "create_time": 1770890400,
+    "update_time": 1770890460,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-7-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1770890400,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment préparer une randonnée courte ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-7-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1770890460,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Regarde la météo et prépare un itinéraire adapté."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-8",
+    "title": "Cours de statistique",
+    "create_time": 1771498800,
+    "update_time": 1771498860,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-8-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1771498800,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Pourquoi comparer la moyenne et la médiane ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-8-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1771498860,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "La médiane est moins sensible aux valeurs extrêmes."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-9",
+    "title": "Lettre de candidature",
+    "create_time": 1772107200,
+    "update_time": 1772107260,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-9-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1772107200,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment structurer une candidature ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-9-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1772107260,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Indique le poste, une expérience pertinente et ta disponibilité."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-10",
+    "title": "Apprendre Python",
+    "create_time": 1772715600,
+    "update_time": 1772715660,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-10-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1772715600,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment sélectionner une colonne dans pandas ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-10-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1772715660,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Utilise df['nom'] pour sélectionner la colonne nom."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-11",
+    "title": "Cuisine maison",
+    "create_time": 1773306000,
+    "update_time": 1773306060,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-11-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1773306000,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment préparer une salade de lentilles ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-11-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1773306060,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Mélange les lentilles cuites et refroidies avec une vinaigrette."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  },
+  {
+    "conversation_id": "fictif-12",
+    "title": "Introduction à ChatGPT",
+    "create_time": 1773914400,
+    "update_time": 1773914460,
+    "default_model_slug": "modele-fictif",
+    "mapping": {
+      "a": {
+        "parent": null,
+        "children": [
+          "b"
+        ],
+        "message": {
+          "id": "fictif-12-a",
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1773914400,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Comment formuler une demande précise ?"
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "a",
+        "children": [],
+        "message": {
+          "id": "fictif-12-b",
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 1773914460,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Indique le contexte, la question et le format souhaité."
+            ]
+          }
+        }
+      }
+    },
+    "current_node": "b"
+  }
+]
